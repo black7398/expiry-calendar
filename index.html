@@ -12,11 +12,9 @@
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-16">
 
 <script>
-  // ★請將下方引號內的網址換成你新部署的效期管理 GAS 網址★
   const GAS_URL = "https://script.google.com/macros/s/AKfycbxO4gTxH6D8MemIQfGJFa3eIo0BAEqSV3p_lxjv89xAR7-g79g_kgMtuG1tVBVSv1JP/exec";
 </script>
 
-  <!-- 頂部導覽列 -->
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
     <div class="max-w-5xl mx-auto px-4 py-3 flex justify-between items-center">
       <div>
@@ -30,7 +28,6 @@
     </div>
   </header>
 
-  <!-- 1. 登入畫面 -->
   <main id="loginView" class="max-w-md mx-auto mt-12 px-4">
     <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200 space-y-4">
       <h2 class="text-xl font-bold text-center text-slate-800">登入效期管理月曆</h2>
@@ -46,10 +43,7 @@
     </div>
   </main>
 
-  <!-- 2. 主月曆與清單畫面 -->
   <main id="appView" class="hidden max-w-5xl mx-auto px-4 mt-5 space-y-5">
-
-    <!-- 頂部月份切換與快捷操作列 -->
     <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-3 justify-between items-center">
       <div class="flex items-center gap-2">
         <button type="button" onclick="changeMonth(-1)" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-sm">◀ 上個月</button>
@@ -65,7 +59,6 @@
       </div>
     </div>
 
-    <!-- 狀態圖例與即將預警摘要 -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
       <div class="bg-red-50 border border-red-200 rounded-xl p-3 flex justify-between items-center">
         <div>
@@ -90,7 +83,6 @@
       </div>
     </div>
 
-    <!-- 月曆格 -->
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div class="grid grid-cols-7 bg-indigo-950 text-white text-center text-xs font-bold py-2.5">
         <div class="text-rose-300">日 SUN</div>
@@ -104,7 +96,6 @@
       <div id="calendarGrid" class="grid grid-cols-7 divide-x divide-y divide-slate-200 bg-slate-200"></div>
     </div>
 
-    <!-- 選定日期 / 本月到期明細列表 -->
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2 justify-between items-center">
         <h3 id="listTitle" class="font-bold text-sm text-slate-800">本月到期品項明細</h3>
@@ -132,7 +123,6 @@
     </div>
   </main>
 
-  <!-- 3. 新增 / 編輯效期品項彈窗 -->
   <div id="itemModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4">
     <div class="bg-white rounded-xl max-w-md w-full p-5 shadow-xl space-y-4">
       <div class="flex justify-between items-center border-b pb-2">
@@ -190,7 +180,6 @@
     </div>
   </div>
 
-  <!-- Loading 遮罩 -->
   <div id="loadingOverlay" class="hidden fixed inset-0 bg-white/70 z-50 flex items-center justify-center">
     <div class="bg-slate-900 text-white px-5 py-3 rounded-full text-sm font-bold shadow-lg">資料同步中...</div>
   </div>
@@ -201,7 +190,7 @@
     staff: "",
     pin: "",
     viewYear: now.getFullYear(),
-    viewMonth: now.getMonth() + 1, // 1~12
+    viewMonth: now.getMonth() + 1,
     selectedDateFilter: "",
     items: []
   };
@@ -335,14 +324,13 @@
     const ymStr = `${y}-${String(m).padStart(2, "0")}`;
     document.getElementById("currentMonthTitle").textContent = `${y} 年 ${m} 月`;
 
-    const firstDayWeekday = new Date(y, m - 1, 1).getDay(); // 0=Sun
+    const firstDayWeekday = new Date(y, m - 1, 1).getDay();
     const daysInMonth = new Date(y, m, 0).getDate();
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
     const grid = document.getElementById("calendarGrid");
     grid.innerHTML = "";
 
-    // 前置空白格
     for (let i = 0; i < firstDayWeekday; i++) {
       const blank = document.createElement("div");
       blank.className = "bg-slate-50 min-h-[105px] p-1.5";
@@ -389,7 +377,6 @@
       grid.appendChild(cell);
     }
 
-    // 補齊尾端空白格
     const totalCells = firstDayWeekday + daysInMonth;
     const remainder = totalCells % 7;
     if (remainder > 0) {
