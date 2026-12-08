@@ -12,7 +12,7 @@
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-16">
 
 <script>
-  const GAS_URL = "https://script.google.com/macros/s/AKfycbxO4gTxH6D8MemIQfGJFa3eIo0BAEqSV3p_lxjv89xAR7-g79g_kgMtuG1tVBVSv1JP/exec";
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbxO4gTxH6D8MemIQfGJFa3eIo0BAEqSV3p_lxjv89xAR7-g79g_kgMtuG1tVBVSv1JP/exe";
 </script>
 
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
@@ -111,8 +111,8 @@
               <th class="p-2.5">剩餘月數</th>
               <th class="p-2.5">貨號</th>
               <th class="p-2.5">品項名稱</th>
-              <th class="p-2.5">數量</th>
-              <th class="p-2.5">備註 / 活動規劃</th>
+              <th class="p-2.5">總數量</th>
+              <th class="p-2.5">擺放位置 / 備註</th>
               <th class="p-2.5">狀態 / 通知</th>
               <th class="p-2.5">操作</th>
             </tr>
@@ -123,8 +123,9 @@
     </div>
   </main>
 
+  <!-- 新增 / 編輯效期品項彈窗（支援多擺放位置自動加總） -->
   <div id="itemModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl max-w-md w-full p-5 shadow-xl space-y-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-2">
         <h3 id="modalTitle" class="font-bold text-lg text-slate-800">登入商品效期</h3>
         <button type="button" onclick="closeItemModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
@@ -148,14 +149,22 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-sm font-bold text-slate-700 mb-1">數量 *</label>
-          <input id="inputQty" type="number" min="0" step="1" placeholder="例：24" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold" />
+      <!-- 多位置數量拆填區 -->
+      <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-2.5">
+        <div class="flex justify-between items-center">
+          <span class="text-sm font-bold text-indigo-950">各擺放位置數量（系統自動加總）</span>
+          <button type="button" onclick="addLocationRow()" class="text-xs bg-indigo-900 hover:bg-indigo-800 text-white px-2.5 py-1 rounded font-bold">＋ 加位置</button>
         </div>
-        <div>
-          <label class="block text-sm font-bold text-slate-700 mb-1">單位</label>
-          <input id="inputUnit" type="text" value="包" placeholder="箱 / 包 / 盒 / 個" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+
+        <div id="locationRows" class="space-y-2"></div>
+
+        <div class="pt-2 border-t border-indigo-200/80 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2 text-sm">
+            <span class="font-bold text-slate-700">合計數量：</span>
+            <span id="totalQtyPreview" class="text-lg font-extrabold text-indigo-900">0</span>
+            <input id="inputUnit" type="text" value="包" placeholder="單位" class="w-16 px-2 py-1 text-xs border border-slate-300 rounded bg-white text-center font-bold" />
+          </div>
+          <span class="text-[11px] text-slate-500">空白數量列不計入</span>
         </div>
       </div>
 
@@ -169,7 +178,7 @@
       </div>
 
       <div>
-        <label class="block text-sm font-medium text-slate-700 mb-1">備註 / 促銷活動規劃</label>
+        <label class="block text-sm font-medium text-slate-700 mb-1">補充備註 / 促銷活動規劃</label>
         <input id="inputNote" type="text" placeholder="例：1月搭配年節端架促銷" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
       </div>
 
@@ -216,6 +225,73 @@
     if (diff === 1) return `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold">剩 1 個月</span>`;
     if (diff === 2) return `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">剩 2 個月</span>`;
     return `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">剩 ${diff} 個月</span>`;
+  }
+
+  // 解析既有備註中的「[位置：A:10, B:12]」與一般備註
+  function parseNoteAndLocations(rawNote, fallbackQty) {
+    const str = String(rawNote || "").trim();
+    const match = str.match(/^\[位置：([^\]]+)\]\s*(.*)$/);
+    if (match) {
+      const locText = match[1].trim();
+      const extraNote = match[2].trim();
+      const locs = locText.split(",").map(part => {
+        const idx = part.lastIndexOf(":");
+        if (idx > -1) {
+          return {
+            place: part.slice(0, idx).trim(),
+            qty: Number(part.slice(idx + 1).trim()) || 0
+          };
+        }
+        return { place: part.trim(), qty: "" };
+      }).filter(x => x.place !== "" || x.qty !== "");
+      return {
+        locs: locs.length > 0 ? locs : [{ place: "", qty: fallbackQty || "" }],
+        note: extraNote
+      };
+    }
+    return {
+      locs: [{ place: "", qty: fallbackQty ?? "" }, { place: "", qty: "" }],
+      note: str
+    };
+  }
+
+  function addLocationRow(place = "", qty = "") {
+    const container = document.getElementById("locationRows");
+    const row = document.createElement("div");
+    row.className = "loc-row flex items-center gap-2";
+    row.innerHTML = `
+      <input type="text" value="${escapeAttr(place)}" placeholder="位置（例：主貨架、倉庫）" class="loc-place flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white" />
+      <input type="number" min="0" step="1" value="${qty === "" ? "" : escapeAttr(qty)}" oninput="recalcTotalQty()" placeholder="數量" class="loc-qty w-24 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-bold text-right" />
+      <button type="button" onclick="removeLocationRow(this)" class="text-xs text-red-600 hover:bg-red-50 px-2 py-1 rounded font-bold" title="移除此位置">✕</button>
+    `;
+    container.appendChild(row);
+    recalcTotalQty();
+  }
+
+  function removeLocationRow(btn) {
+    const rows = document.querySelectorAll("#locationRows .loc-row");
+    if (rows.length <= 1) {
+      rows[0].querySelector(".loc-place").value = "";
+      rows[0].querySelector(".loc-qty").value = "";
+      recalcTotalQty();
+      return;
+    }
+    btn.closest(".loc-row").remove();
+    recalcTotalQty();
+  }
+
+  function recalcTotalQty() {
+    let sum = 0;
+    document.querySelectorAll("#locationRows .loc-row").forEach(row => {
+      const v = row.querySelector(".loc-qty").value;
+      if (v !== "") sum += Number(v) || 0;
+    });
+    document.getElementById("totalQtyPreview").textContent = sum;
+    return sum;
+  }
+
+  function escapeAttr(val) {
+    return String(val ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   }
 
   async function handleLogin() {
@@ -358,8 +434,8 @@
         else if (diff !== null && diff <= 1) badgeColor = "bg-red-100 text-red-900 border-red-300";
         else if (diff === 2) badgeColor = "bg-amber-100 text-amber-900 border-amber-300";
 
-        return `<div onclick='event.stopPropagation(); openItemModal(${JSON.stringify(it)})' class="text-[11px] leading-tight px-1.5 py-1 rounded border truncate font-semibold ${badgeColor}" title="${it.itemName} (${it.sku || "無貨號"}) × ${it.qty}${it.unit}">
-          ${it.itemName} ×${it.qty}
+        return `<div onclick='event.stopPropagation(); openItemModal(${JSON.stringify(it)})' class="text-[11px] leading-tight px-1.5 py-1 rounded border truncate font-semibold ${badgeColor}" title="${it.itemName} (${it.sku || "無貨號"}) 合計 ${it.qty}${it.unit}｜${it.note || ""}">
+          ${it.itemName} 共${it.qty}${it.unit}
         </div>`;
       }).join("");
 
@@ -421,7 +497,7 @@
         <td class="p-2.5 whitespace-nowrap">${formatDiffBadge(diff, it.status)}</td>
         <td class="p-2.5 font-mono text-slate-600">${it.sku || "-"}</td>
         <td class="p-2.5 font-bold text-slate-900">${it.itemName}</td>
-        <td class="p-2.5 font-extrabold text-indigo-900">${it.qty} ${it.unit}</td>
+        <td class="p-2.5 font-extrabold text-indigo-900 whitespace-nowrap">${it.qty} ${it.unit}</td>
         <td class="p-2.5 text-slate-600">${it.note || "-"}</td>
         <td class="p-2.5 space-y-0.5">
           <div class="font-semibold">${it.status}</div>
@@ -444,10 +520,16 @@
     document.getElementById("inputExpiryDate").value = existing ? existing.expiryDate : fallbackDate;
     document.getElementById("inputSku").value = existing ? existing.sku : "";
     document.getElementById("inputItemName").value = existing ? existing.itemName : "";
-    document.getElementById("inputQty").value = existing ? existing.qty : "";
     document.getElementById("inputUnit").value = existing ? existing.unit : "包";
     document.getElementById("inputStatus").value = existing ? existing.status : "追蹤中";
-    document.getElementById("inputNote").value = existing ? existing.note : "";
+
+    const parsed = parseNoteAndLocations(existing ? existing.note : "", existing ? existing.qty : "");
+    document.getElementById("inputNote").value = parsed.note;
+
+    const container = document.getElementById("locationRows");
+    container.innerHTML = "";
+    parsed.locs.forEach(l => addLocationRow(l.place, l.qty));
+    recalcTotalQty();
 
     document.getElementById("itemModal").classList.remove("hidden");
   }
@@ -461,14 +543,29 @@
     const expiryDate = document.getElementById("inputExpiryDate").value;
     const sku = document.getElementById("inputSku").value.trim();
     const itemName = document.getElementById("inputItemName").value.trim();
-    const qty = document.getElementById("inputQty").value;
     const unit = document.getElementById("inputUnit").value.trim() || "件";
     const status = document.getElementById("inputStatus").value;
-    const note = document.getElementById("inputNote").value.trim();
+    const extraNote = document.getElementById("inputNote").value.trim();
 
     if (!expiryDate || !itemName) {
       return alert("請務必填寫「到期日期」與「品項名稱」！");
     }
+
+    const locEntries = [];
+    let totalQty = 0;
+    document.querySelectorAll("#locationRows .loc-row").forEach(row => {
+      const place = row.querySelector(".loc-place").value.trim();
+      const rawQty = row.querySelector(".loc-qty").value;
+      if (rawQty !== "" || place !== "") {
+        const q = Number(rawQty) || 0;
+        totalQty += q;
+        locEntries.push(`${place || "未標示位置"}:${q}`);
+      }
+    });
+
+    const combinedNote = locEntries.length > 0
+      ? `[位置：${locEntries.join(", ")}]${extraNote ? " " + extraNote : ""}`
+      : extraNote;
 
     closeItemModal();
     await postData({
@@ -478,10 +575,10 @@
       expiryDate,
       sku,
       itemName,
-      qty: qty === "" ? 0 : Number(qty),
+      qty: totalQty,
       unit,
       status,
-      note,
+      note: combinedNote,
       staff: state.staff
     });
   }
@@ -517,7 +614,7 @@
 
   function exportCSV() {
     if (state.items.length === 0) return alert("目前無效期資料可匯出！");
-    const headers = ["紀錄ID", "到期日期", "品項名稱", "貨號", "數量", "單位", "備註", "已通知2個月", "已通知1個月", "狀態", "操作人員", "最後更新時間"];
+    const headers = ["紀錄ID", "到期日期", "品項名稱", "貨號", "總數量", "單位", "擺放位置/備註", "已通知2個月", "已通知1個月", "狀態", "操作人員", "最後更新時間"];
     const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = state.items.map(it => [
       it.id, it.expiryDate, it.itemName, it.sku, it.qty, it.unit, it.note,
