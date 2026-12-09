@@ -12,7 +12,7 @@
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-16">
 
 <script>
-  const GAS_URL = "https://script.google.com/macros/s/AKfycbyvFCq_lxHsGAK3-1TTe03Y7LX7sxj00elfItropopTjn2CnnyS50COR9Ntl9ekP7RL/exec";
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbxuiTssu2bOJusAVe9bMBFQ7wNxOHc0GomcdrgWBXFUeWHcCxd2Z2Z6OT1p8E93vLfi/exec";
 </script>
 
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
@@ -123,15 +123,22 @@
     </div>
   </main>
 
-  <!-- 新增 / 編輯效期品項彈窗（支援多擺放位置自動加總） -->
+  <!-- 新增 / 編輯效期品項彈窗 -->
   <div id="itemModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+    <div class="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-2">
         <h3 id="modalTitle" class="font-bold text-lg text-slate-800">登入商品效期</h3>
         <button type="button" onclick="closeItemModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
       </div>
 
       <input type="hidden" id="editItemId" />
+
+      <!-- 快速搜尋商品主檔與歷史紀錄 -->
+      <div class="relative bg-amber-50/80 border border-amber-200 rounded-xl p-3 space-y-1.5">
+        <label class="block text-xs font-bold text-amber-950">🔍 快速搜尋商品（輸入貨號或關鍵字自動帶入標準品名）</label>
+        <input id="quickSearchInput" type="text" oninput="handleQuickSearch(this.value)" onfocus="handleQuickSearch(this.value)" placeholder="例：輸入 1029 或 燕麥 / 餅乾..." autocomplete="off" class="w-full px-3 py-2 text-sm border border-amber-300 rounded-lg bg-white focus:ring-2 focus:ring-amber-500 outline-none" />
+        <div id="quickSearchResults" class="hidden max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-md divide-y divide-slate-100"></div>
+      </div>
 
       <div>
         <label class="block text-sm font-bold text-slate-700 mb-1">到期日期 *</label>
@@ -141,13 +148,18 @@
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="block text-sm font-bold text-slate-700 mb-1">貨號</label>
-          <input id="inputSku" type="text" placeholder="例：102938" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          <input id="inputSku" type="text" onblur="autoFillByExactSku()" placeholder="例：102938" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
         </div>
         <div>
-          <label class="block text-sm font-bold text-slate-700 mb-1">品項名稱 *</label>
-          <input id="inputItemName" type="text" placeholder="例：字母餅乾" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          <label class="block text-sm font-bold text-slate-700 mb-1">標準品項名稱 *</label>
+          <input id="inputItemName" type="text" placeholder="例：無糖燕麥餅" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
         </div>
       </div>
+
+      <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+        <input id="chkSaveCatalog" type="checkbox" checked class="rounded border-slate-300 text-indigo-900 focus:ring-indigo-600" />
+        <span>同步記憶此「貨號 ＋ 標準品名」到商品主檔（下次可直接搜尋帶入）</span>
+      </label>
 
       <!-- 多位置數量拆填區 -->
       <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-2.5">
@@ -201,8 +213,86 @@
     viewYear: now.getFullYear(),
     viewMonth: now.getMonth() + 1,
     selectedDateFilter: "",
-    items: []
+    items: [],
+    catalog: []
   };
+
+  function getCombinedProductPool() {
+    const map = new Map();
+    // 優先採用商品主檔標準名稱
+    (state.catalog || []).forEach(c => {
+      const key = c.sku ? `SKU:${c.sku}` : `NAME:${c.itemName}`;
+      if (!map.has(key)) {
+        map.set(key, { sku: c.sku || "", itemName: c.itemName || "", unit: c.unit || "包", source: "主檔" });
+      }
+    });
+    // 補充歷史效期紀錄裡曾出現過的品項
+    (state.items || []).forEach(it => {
+      const key = it.sku ? `SKU:${it.sku}` : `NAME:${it.itemName}`;
+      if (!map.has(key) && it.itemName) {
+        map.set(key, { sku: it.sku || "", itemName: it.itemName || "", unit: it.unit || "包", source: "歷史" });
+      }
+    });
+    return Array.from(map.values());
+  }
+
+  function handleQuickSearch(keyword) {
+    const box = document.getElementById("quickSearchResults");
+    const q = String(keyword || "").trim().toLowerCase();
+    const pool = getCombinedProductPool();
+
+    if (!q && pool.length === 0) {
+      box.classList.add("hidden");
+      return;
+    }
+
+    // 支援多個關鍵字（例如打「燕麥 無糖」也能匹配「無糖燕麥餅」）
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const matched = pool.filter(p => {
+      if (tokens.length === 0) return true;
+      const hay = `${p.sku} ${p.itemName}`.toLowerCase();
+      return tokens.every(t => hay.includes(t));
+    }).slice(0, 12);
+
+    if (matched.length === 0) {
+      box.innerHTML = `<div class="p-2.5 text-xs text-slate-400">找不到相符商品，可直接於下方填寫並勾選同步記憶至主檔</div>`;
+      box.classList.remove("hidden");
+      return;
+    }
+
+    box.innerHTML = matched.map(p => `
+      <button type="button" onclick='selectProductFromSearch(${JSON.stringify(p)})' class="w-full text-left px-3 py-2 hover:bg-amber-50 flex items-center justify-between gap-2 text-xs">
+        <div>
+          <span class="font-mono font-bold text-indigo-800 mr-1.5">${p.sku || "無貨號"}</span>
+          <span class="font-bold text-slate-900">${p.itemName}</span>
+        </div>
+        <span class="text-[10px] px-1.5 py-0.5 rounded ${p.source === "主檔" ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600"}">${p.source}｜${p.unit}</span>
+      </button>
+    `).join("");
+    box.classList.remove("hidden");
+  }
+
+  function selectProductFromSearch(prod) {
+    document.getElementById("inputSku").value = prod.sku || "";
+    document.getElementById("inputItemName").value = prod.itemName || "";
+    if (prod.unit) document.getElementById("inputUnit").value = prod.unit;
+    document.getElementById("quickSearchInput").value = `${prod.sku ? prod.sku + " " : ""}${prod.itemName}`;
+    document.getElementById("quickSearchResults").classList.add("hidden");
+  }
+
+  function autoFillByExactSku() {
+    const sku = document.getElementById("inputSku").value.trim();
+    if (!sku) return;
+    const found = getCombinedProductPool().find(p => p.sku === sku);
+    if (found) {
+      if (!document.getElementById("inputItemName").value.trim()) {
+        document.getElementById("inputItemName").value = found.itemName;
+      }
+      if (found.unit) {
+        document.getElementById("inputUnit").value = found.unit;
+      }
+    }
+  }
 
   function getMonthDiff(expiryDateStr) {
     const m = String(expiryDateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -227,7 +317,6 @@
     return `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">剩 ${diff} 個月</span>`;
   }
 
-  // 解析既有備註中的「[位置：A:10, B:12]」與一般備註
   function parseNoteAndLocations(rawNote, fallbackQty) {
     const str = String(rawNote || "").trim();
     const match = str.match(/^\[位置：([^\]]+)\]\s*(.*)$/);
@@ -335,6 +424,7 @@
     const res = await fetch(GAS_URL);
     const data = await res.json();
     state.items = data.items || [];
+    state.catalog = data.catalog || [];
   }
 
   async function fetchExpiryData() {
@@ -504,6 +594,7 @@
           <div class="flex gap-1 flex-wrap">${notifyTags.join("")}</div>
         </td>
         <td class="p-2.5 space-x-2 whitespace-nowrap">
+          <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700 underline font-bold" title="保留貨號與品名，快速建立另一天到期的同款商品">＋複製批次</button>
           <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700 underline font-bold">編輯</button>
           <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600 underline font-bold">刪除</button>
         </td>
@@ -512,9 +603,28 @@
     });
   }
 
+  // 同商品不同到期日：一鍵複製貨號與標準品名，只重填新到期日與數量
+  function cloneNextBatch(sourceItem) {
+    openItemModal(null, "");
+    document.getElementById("modalTitle").textContent = "複製批次 — 登入同商品其他到期日";
+    document.getElementById("inputExpiryDate").value = "";
+    document.getElementById("inputSku").value = sourceItem.sku || "";
+    document.getElementById("inputItemName").value = sourceItem.itemName || "";
+    document.getElementById("inputUnit").value = sourceItem.unit || "包";
+    document.getElementById("inputStatus").value = "追蹤中";
+    document.getElementById("inputNote").value = "";
+    const container = document.getElementById("locationRows");
+    container.innerHTML = "";
+    addLocationRow("", "");
+    addLocationRow("", "");
+    recalcTotalQty();
+  }
+
   function openItemModal(existing = null, defaultDate = "") {
     document.getElementById("editItemId").value = existing ? existing.id : "";
     document.getElementById("modalTitle").textContent = existing ? "編輯商品效期" : "登入新商品效期";
+    document.getElementById("quickSearchInput").value = "";
+    document.getElementById("quickSearchResults").classList.add("hidden");
 
     const fallbackDate = defaultDate || state.selectedDateFilter || `${state.viewYear}-${String(state.viewMonth).padStart(2, "0")}-01`;
     document.getElementById("inputExpiryDate").value = existing ? existing.expiryDate : fallbackDate;
@@ -546,6 +656,7 @@
     const unit = document.getElementById("inputUnit").value.trim() || "件";
     const status = document.getElementById("inputStatus").value;
     const extraNote = document.getElementById("inputNote").value.trim();
+    const saveToCatalog = document.getElementById("chkSaveCatalog").checked;
 
     if (!expiryDate || !itemName) {
       return alert("請務必填寫「到期日期」與「品項名稱」！");
@@ -579,6 +690,7 @@
       unit,
       status,
       note: combinedNote,
+      saveToCatalog,
       staff: state.staff
     });
   }
