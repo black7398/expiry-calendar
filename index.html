@@ -12,14 +12,14 @@
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-16">
 
 <script>
-  const GAS_URL = "https://script.google.com/macros/s/AKfycbxdDdOABxAX2sjvL99QA3q1xodIAe09cypsxUVqGxwdWr1xh4OFhjz_6DVXLox-qcrk/exec";
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbzX6g_Mdg-86qFvD6afA-APww1I01Lb60q5kl7uh9UJQ60r7QcWlGvFF6d5GX7kuFs5/exec";
 </script>
 
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
     <div class="max-w-5xl mx-auto px-4 py-3 flex justify-between items-center">
       <div>
         <h1 class="text-lg font-bold tracking-wide">商品效期月曆管理系統</h1>
-        <p class="text-xs text-indigo-200">依到期月份自動預警（剩餘 2 個月／1 個月推播 Teams）</p>
+        <p class="text-xs text-indigo-200">自動預警：剩餘 2 個月 ／ 剩餘 1 個月 ／ 剩餘 2 週內（14天）推播 Teams</p>
       </div>
       <div id="userBadge" class="hidden flex items-center gap-2">
         <span id="userLabel" class="text-xs px-2.5 py-1 rounded font-bold bg-amber-400 text-slate-900"></span>
@@ -59,25 +59,32 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+      <div class="bg-rose-100 border border-rose-300 rounded-xl p-3 flex justify-between items-center">
+        <div>
+          <p class="text-xs font-bold text-rose-900">剩餘 2 週內（14天）</p>
+          <p class="text-[11px] text-rose-700">緊急出清或準備下架</p>
+        </div>
+        <span id="stat2W" class="text-2xl font-extrabold text-rose-800">0</span>
+      </div>
       <div class="bg-red-50 border border-red-200 rounded-xl p-3 flex justify-between items-center">
         <div>
           <p class="text-xs font-bold text-red-800">剩餘 1 個月內 / 已到期</p>
-          <p class="text-[11px] text-red-600">效期逼近，建議加強陳列或出清</p>
+          <p class="text-[11px] text-red-600">效期逼近，加強陳列</p>
         </div>
         <span id="stat1M" class="text-2xl font-extrabold text-red-700">0</span>
       </div>
       <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 flex justify-between items-center">
         <div>
           <p class="text-xs font-bold text-amber-900">剩餘 2 個月到期</p>
-          <p class="text-[11px] text-amber-700">提前規劃檔期或促銷活動</p>
+          <p class="text-[11px] text-amber-700">提前規劃檔期促銷</p>
         </div>
         <span id="stat2M" class="text-2xl font-extrabold text-amber-700">0</span>
       </div>
       <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex justify-between items-center">
         <div>
           <p class="text-xs font-bold text-emerald-900">追蹤中總筆數</p>
-          <p class="text-[11px] text-emerald-700">點擊月曆日期可直接新增或查看</p>
+          <p class="text-[11px] text-emerald-700">點擊月曆日期可新增</p>
         </div>
         <span id="statTotal" class="text-2xl font-extrabold text-emerald-700">0</span>
       </div>
@@ -108,7 +115,7 @@
           <thead class="bg-slate-100 text-slate-600 border-b">
             <tr>
               <th class="p-2.5">到期日</th>
-              <th class="p-2.5">剩餘月數</th>
+              <th class="p-2.5">剩餘期限</th>
               <th class="p-2.5">貨號</th>
               <th class="p-2.5">品項名稱</th>
               <th class="p-2.5">總數量</th>
@@ -133,7 +140,6 @@
 
       <input type="hidden" id="editItemId" />
 
-      <!-- 快速搜尋商品主檔與歷史紀錄 -->
       <div class="relative bg-amber-50/80 border border-amber-200 rounded-xl p-3 space-y-1.5">
         <label class="block text-xs font-bold text-amber-950">🔍 快速搜尋商品（輸入貨號或關鍵字自動帶入標準品名）</label>
         <input id="quickSearchInput" type="text" oninput="handleQuickSearch(this.value)" onfocus="handleQuickSearch(this.value)" placeholder="例：輸入 1029 或 燕麥 / 餅乾..." autocomplete="off" class="w-full px-3 py-2 text-sm border border-amber-300 rounded-lg bg-white focus:ring-2 focus:ring-amber-500 outline-none" />
@@ -161,7 +167,6 @@
         <span>同步記憶此「貨號 ＋ 標準品名」到商品主檔（下次可直接搜尋帶入）</span>
       </label>
 
-      <!-- 多位置數量拆填區 -->
       <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-2.5">
         <div class="flex justify-between items-center">
           <span class="text-sm font-bold text-indigo-950">各擺放位置數量（系統自動加總）</span>
@@ -183,7 +188,7 @@
       <div>
         <label class="block text-sm font-bold text-slate-700 mb-1">狀態</label>
         <select id="inputStatus" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold">
-          <option value="追蹤中">追蹤中（到期前 2 個月與 1 個月通知 Teams）</option>
+          <option value="追蹤中">追蹤中（剩 2 個月、1 個月、2 週內自動通知 Teams）</option>
           <option value="活動促銷中">活動促銷中</option>
           <option value="已出清/下架">已出清/下架（停止通知）</option>
         </select>
@@ -219,14 +224,12 @@
 
   function getCombinedProductPool() {
     const map = new Map();
-    // 優先採用商品主檔標準名稱
     (state.catalog || []).forEach(c => {
       const key = c.sku ? `SKU:${c.sku}` : `NAME:${c.itemName}`;
       if (!map.has(key)) {
         map.set(key, { sku: c.sku || "", itemName: c.itemName || "", unit: c.unit || "包", source: "主檔" });
       }
     });
-    // 補充歷史效期紀錄裡曾出現過的品項
     (state.items || []).forEach(it => {
       const key = it.sku ? `SKU:${it.sku}` : `NAME:${it.itemName}`;
       if (!map.has(key) && it.itemName) {
@@ -246,7 +249,6 @@
       return;
     }
 
-    // 支援多個關鍵字（例如打「燕麥 無糖」也能匹配「無糖燕麥餅」）
     const tokens = q.split(/\s+/).filter(Boolean);
     const matched = pool.filter(p => {
       if (tokens.length === 0) return true;
@@ -305,16 +307,27 @@
     return (expY * 12 + expM) - (curY * 12 + curM);
   }
 
-  function formatDiffBadge(diff, status) {
+  function getDayDiff(expiryDateStr) {
+    const m = String(expiryDateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const expUTC = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const t = new Date();
+    const todayUTC = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+    return Math.round((expUTC - todayUTC) / 86400000);
+  }
+
+  function formatDiffBadge(diffMonth, diffDay, status) {
     if (status === "已出清/下架") {
       return `<span class="px-2 py-0.5 rounded bg-slate-200 text-slate-600 font-bold">已結案</span>`;
     }
-    if (diff === null) return "-";
-    if (diff < 0) return `<span class="px-2 py-0.5 rounded bg-slate-800 text-white font-bold">已過期</span>`;
-    if (diff === 0) return `<span class="px-2 py-0.5 rounded bg-red-600 text-white font-bold">本月到期</span>`;
-    if (diff === 1) return `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold">剩 1 個月</span>`;
-    if (diff === 2) return `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">剩 2 個月</span>`;
-    return `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">剩 ${diff} 個月</span>`;
+    if (diffMonth === null || diffDay === null) return "-";
+    if (diffDay < 0) return `<span class="px-2 py-0.5 rounded bg-slate-800 text-white font-bold">已過期</span>`;
+    if (diffDay === 0) return `<span class="px-2 py-0.5 rounded bg-rose-700 text-white font-bold">今日到期</span>`;
+    if (diffDay <= 14) return `<span class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold">剩 ${diffDay} 天（2週內）</span>`;
+    if (diffMonth === 0) return `<span class="px-2 py-0.5 rounded bg-red-600 text-white font-bold">本月到期</span>`;
+    if (diffMonth === 1) return `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold">剩 1 個月</span>`;
+    if (diffMonth === 2) return `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">剩 2 個月</span>`;
+    return `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">剩 ${diffMonth} 個月</span>`;
   }
 
   function parseNoteAndLocations(rawNote, fallbackQty) {
@@ -469,16 +482,20 @@
   }
 
   function renderStats() {
+    let c2W = 0;
     let c1M = 0;
     let c2M = 0;
     let cTotal = 0;
     state.items.forEach(it => {
       if (it.status === "已出清/下架") return;
       cTotal++;
-      const d = getMonthDiff(it.expiryDate);
-      if (d !== null && d <= 1) c1M++;
-      else if (d === 2) c2M++;
+      const dMonth = getMonthDiff(it.expiryDate);
+      const dDay = getDayDiff(it.expiryDate);
+      if (dDay !== null && dDay >= 0 && dDay <= 14) c2W++;
+      if (dMonth !== null && dMonth <= 1) c1M++;
+      else if (dMonth === 2) c2M++;
     });
+    document.getElementById("stat2W").textContent = c2W;
     document.getElementById("stat1M").textContent = c1M;
     document.getElementById("stat2M").textContent = c2M;
     document.getElementById("statTotal").textContent = cTotal;
@@ -518,11 +535,13 @@
       };
 
       const badgesHtml = dayItems.map(it => {
-        const diff = getMonthDiff(it.expiryDate);
+        const dMonth = getMonthDiff(it.expiryDate);
+        const dDay = getDayDiff(it.expiryDate);
         let badgeColor = "bg-emerald-100 text-emerald-900 border-emerald-300";
         if (it.status === "已出清/下架") badgeColor = "bg-slate-100 text-slate-500 border-slate-200 line-through";
-        else if (diff !== null && diff <= 1) badgeColor = "bg-red-100 text-red-900 border-red-300";
-        else if (diff === 2) badgeColor = "bg-amber-100 text-amber-900 border-amber-300";
+        else if (dDay !== null && dDay >= 0 && dDay <= 14) badgeColor = "bg-rose-200 text-rose-950 border-rose-400";
+        else if (dMonth !== null && dMonth <= 1) badgeColor = "bg-red-100 text-red-900 border-red-300";
+        else if (dMonth === 2) badgeColor = "bg-amber-100 text-amber-900 border-amber-300";
 
         return `<div onclick='event.stopPropagation(); openItemModal(${JSON.stringify(it)})' class="text-[11px] leading-tight px-1.5 py-1 rounded border truncate font-semibold ${badgeColor}" title="${it.itemName} (${it.sku || "無貨號"}) 合計 ${it.qty}${it.unit}｜${it.note || ""}">
           ${it.itemName} 共${it.qty}${it.unit}
@@ -575,16 +594,18 @@
     }
 
     list.forEach(it => {
-      const diff = getMonthDiff(it.expiryDate);
+      const dMonth = getMonthDiff(it.expiryDate);
+      const dDay = getDayDiff(it.expiryDate);
       const notifyTags = [];
       if (it.notified2M === "Y") notifyTags.push(`<span class="text-[10px] bg-amber-100 text-amber-800 px-1 rounded">已發2月預警</span>`);
       if (it.notified1M === "Y") notifyTags.push(`<span class="text-[10px] bg-red-100 text-red-800 px-1 rounded">已發1月預警</span>`);
+      if (it.notified2W === "Y") notifyTags.push(`<span class="text-[10px] bg-rose-200 text-rose-900 px-1 rounded font-bold">已發2週預警</span>`);
 
       const tr = document.createElement("tr");
       tr.className = "hover:bg-slate-50";
       tr.innerHTML = `
         <td class="p-2.5 font-bold whitespace-nowrap">${it.expiryDate}</td>
-        <td class="p-2.5 whitespace-nowrap">${formatDiffBadge(diff, it.status)}</td>
+        <td class="p-2.5 whitespace-nowrap">${formatDiffBadge(dMonth, dDay, it.status)}</td>
         <td class="p-2.5 font-mono text-slate-600">${it.sku || "-"}</td>
         <td class="p-2.5 font-bold text-slate-900">${it.itemName}</td>
         <td class="p-2.5 font-extrabold text-indigo-900 whitespace-nowrap">${it.qty} ${it.unit}</td>
@@ -603,7 +624,6 @@
     });
   }
 
-  // 同商品不同到期日：一鍵複製貨號與標準品名，只重填新到期日與數量
   function cloneNextBatch(sourceItem) {
     openItemModal(null, "");
     document.getElementById("modalTitle").textContent = "複製批次 — 登入同商品其他到期日";
@@ -726,11 +746,11 @@
 
   function exportCSV() {
     if (state.items.length === 0) return alert("目前無效期資料可匯出！");
-    const headers = ["紀錄ID", "到期日期", "品項名稱", "貨號", "總數量", "單位", "擺放位置/備註", "已通知2個月", "已通知1個月", "狀態", "操作人員", "最後更新時間"];
+    const headers = ["紀錄ID", "到期日期", "品項名稱", "貨號", "總數量", "單位", "擺放位置/備註", "已通知2個月", "已通知1個月", "已通知2週", "狀態", "操作人員", "最後更新時間"];
     const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = state.items.map(it => [
       it.id, it.expiryDate, it.itemName, it.sku, it.qty, it.unit, it.note,
-      it.notified2M, it.notified1M, it.status, it.staff, it.updatedAt
+      it.notified2M, it.notified1M, it.notified2W, it.status, it.staff, it.updatedAt
     ].map(esc).join(","));
     const csv = "\uFEFF" + [headers.map(esc).join(","), ...rows].join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
