@@ -19,7 +19,7 @@
     <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
       <div>
         <h1 class="text-base md:text-lg font-bold tracking-wide">商品效期月曆管理系統</h1>
-        <p class="text-[11px] md:text-xs text-indigo-200">每月 10 號前促銷申請評估（涵蓋下下月到期）＋ 週均銷完銷試算</p>
+        <p class="text-[11px] md:text-xs text-indigo-200">同品項週均銷自動連動 ＋ FIFO 累計完銷試算 ＋ 每月 10 號前促銷評估</p>
       </div>
       <div id="userBadge" class="hidden flex items-center gap-2">
         <span id="userLabel" class="text-xs px-2.5 py-1 rounded font-bold bg-amber-400 text-slate-900"></span>
@@ -45,7 +45,7 @@
 
   <main id="appView" class="hidden max-w-6xl mx-auto px-3 md:px-4 mt-4 md:mt-5 space-y-4 md:space-y-5">
 
-    <!-- 每月 10 號前促銷申請決策橫幅（永遠提醒涵蓋下下個月全月到期品項） -->
+    <!-- 每月 10 號前促銷申請決策橫幅 -->
     <div id="promoDecisionBanner" class="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-400 rounded-xl p-3.5 md:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
       <div class="space-y-1">
         <div class="flex items-center gap-2 flex-wrap">
@@ -89,7 +89,7 @@
       <div class="bg-red-50 border border-red-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center">
         <div>
           <p class="text-xs font-bold text-red-800">預估賣不完（滯銷風險）</p>
-          <p class="text-[11px] text-red-600">依週均銷試算建議報特價</p>
+          <p class="text-[11px] text-red-600">依 FIFO 累計週均銷試算</p>
         </div>
         <span id="statUnsellable" class="text-xl md:text-2xl font-extrabold text-red-700">0</span>
       </div>
@@ -123,10 +123,13 @@
       <div id="calendarGrid" class="grid grid-cols-7 divide-x divide-y divide-slate-200 bg-slate-200"></div>
     </div>
 
-    <!-- 明細列表區（電腦表格 / 手機卡片雙排版） -->
+    <!-- 明細列表區 -->
     <div id="detailSection" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden scroll-mt-16">
       <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2 justify-between items-center">
-        <h3 id="listTitle" class="font-bold text-sm text-slate-800">本月到期品項明細</h3>
+        <div>
+          <h3 id="listTitle" class="font-bold text-sm text-slate-800">本月到期品項明細</h3>
+          <p class="text-[11px] text-slate-500">同品項（同貨號或同名）輸入一次「前4週週均銷」即全批次共用，並按到期先後累計評估完銷</p>
+        </div>
         <div class="flex items-center gap-3">
           <button type="button" onclick="activatePromoAuditView()" class="text-xs text-amber-700 font-extrabold hover:underline">🎯 本檔期促銷評估清單</button>
           <button type="button" onclick="showAllMonthItems()" class="text-xs text-indigo-700 font-bold hover:underline">顯示目前檢視整月</button>
@@ -141,9 +144,9 @@
               <th class="p-2.5">到期日</th>
               <th class="p-2.5">剩餘期限</th>
               <th class="p-2.5">貨號 / 品項名稱</th>
-              <th class="p-2.5">目前庫存</th>
-              <th class="p-2.5">前4週週均銷</th>
-              <th class="p-2.5">完銷評估（扣3天緩衝）</th>
+              <th class="p-2.5">本批庫存</th>
+              <th class="p-2.5">前4週週均銷（共用）</th>
+              <th class="p-2.5">FIFO 累計完銷評估</th>
               <th class="p-2.5">位置 / 狀態</th>
               <th class="p-2.5">操作</th>
             </tr>
@@ -179,22 +182,21 @@
           <input id="inputExpiryDate" type="date" oninput="updateModalSellPreview()" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold" />
         </div>
         <div>
-          <label class="block text-sm font-bold text-slate-700 mb-1">前 4 週平均週銷量（選填）</label>
-          <input id="inputWeeklySales" type="number" min="0" step="0.1" oninput="updateModalSellPreview()" placeholder="例：15（件/週）" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold" />
+          <label class="block text-sm font-bold text-slate-700 mb-1">前 4 週平均週銷量（同品項共用）</label>
+          <input id="inputWeeklySales" type="number" min="0" step="0.1" oninput="updateModalSellPreview()" placeholder="例：30（件/週）" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold" />
         </div>
       </div>
 
-      <!-- 即時完銷試算提示框 -->
       <div id="modalSellPreview" class="hidden rounded-lg p-2.5 text-xs font-bold border"></div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-sm font-bold text-slate-700 mb-1">貨號</label>
-          <input id="inputSku" type="text" onblur="autoFillByExactSku()" placeholder="例：102938" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+          <input id="inputSku" type="text" onblur="autoFillByExactSku()" placeholder="例：70546375" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
         </div>
         <div>
           <label class="block text-sm font-bold text-slate-700 mb-1">標準品項名稱 *</label>
-          <input id="inputItemName" type="text" placeholder="例：無糖燕麥餅" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          <input id="inputItemName" type="text" onblur="autoFillByExactSku()" placeholder="例：字母餅乾" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
         </div>
       </div>
 
@@ -254,34 +256,67 @@
     pin: "",
     viewYear: now.getFullYear(),
     viewMonth: now.getMonth() + 1,
-    filterMode: "MONTH", // "MONTH" | "DATE" | "PROMO_AUDIT"
+    filterMode: "MONTH",
     selectedDateFilter: "",
     items: [],
     catalog: []
   };
 
+  // 統一商品辨識 Key：有貨號優先用貨號，沒貨號則用標準品名（去空白與大小寫）
+  function getProductKey(sku, itemName) {
+    const cleanSku = String(sku || "").trim();
+    if (cleanSku && cleanSku !== "-") return `SKU:${cleanSku}`;
+    const cleanName = String(itemName || "").trim().toLowerCase();
+    return cleanName ? `NAME:${cleanName}` : "";
+  }
+
+  // 取得同品項的統一週均銷量（任一筆批次或商品主檔有填，即視為該品項共用週均銷）
+  function getEffectiveWeeklySales(itemOrProd) {
+    const key = getProductKey(itemOrProd.sku, itemOrProd.itemName);
+    if (!key) return itemOrProd.weeklySales ?? "";
+
+    // 1. 優先看該商品所有批次中是否有填寫週均銷（取最新/非空值）
+    const matchingItems = (state.items || []).filter(it => getProductKey(it.sku, it.itemName) === key);
+    for (let i = matchingItems.length - 1; i >= 0; i--) {
+      const ws = matchingItems[i].weeklySales;
+      if (ws !== "" && ws !== null && ws !== undefined && !isNaN(Number(ws))) {
+        return Number(ws);
+      }
+    }
+
+    // 2. 其次看商品主檔
+    const catFound = (state.catalog || []).find(c => getProductKey(c.sku, c.itemName) === key);
+    if (catFound && catFound.weeklySales !== "" && catFound.weeklySales !== null && catFound.weeklySales !== undefined && !isNaN(Number(catFound.weeklySales))) {
+      return Number(catFound.weeklySales);
+    }
+
+    return itemOrProd.weeklySales ?? "";
+  }
+
   function getCombinedProductPool() {
     const map = new Map();
     (state.catalog || []).forEach(c => {
-      const key = c.sku ? `SKU:${c.sku}` : `NAME:${c.itemName}`;
+      const key = getProductKey(c.sku, c.itemName);
+      if (!key) return;
       if (!map.has(key)) {
         map.set(key, {
           sku: c.sku || "",
           itemName: c.itemName || "",
           unit: c.unit || "包",
-          weeklySales: c.weeklySales ?? "",
+          weeklySales: getEffectiveWeeklySales(c),
           source: "主檔"
         });
       }
     });
     (state.items || []).forEach(it => {
-      const key = it.sku ? `SKU:${it.sku}` : `NAME:${it.itemName}`;
-      if (!map.has(key) && it.itemName) {
+      const key = getProductKey(it.sku, it.itemName);
+      if (!key || !it.itemName) return;
+      if (!map.has(key)) {
         map.set(key, {
           sku: it.sku || "",
           itemName: it.itemName || "",
           unit: it.unit || "包",
-          weeklySales: it.weeklySales ?? "",
+          weeklySales: getEffectiveWeeklySales(it),
           source: "歷史"
         });
       }
@@ -328,8 +363,9 @@
     document.getElementById("inputSku").value = prod.sku || "";
     document.getElementById("inputItemName").value = prod.itemName || "";
     if (prod.unit) document.getElementById("inputUnit").value = prod.unit;
-    if (prod.weeklySales !== "" && document.getElementById("inputWeeklySales").value === "") {
-      document.getElementById("inputWeeklySales").value = prod.weeklySales;
+    const sharedSales = getEffectiveWeeklySales(prod);
+    if (sharedSales !== "") {
+      document.getElementById("inputWeeklySales").value = sharedSales;
     }
     document.getElementById("quickSearchInput").value = `${prod.sku ? prod.sku + " " : ""}${prod.itemName}`;
     document.getElementById("quickSearchResults").classList.add("hidden");
@@ -338,15 +374,21 @@
 
   function autoFillByExactSku() {
     const sku = document.getElementById("inputSku").value.trim();
-    if (!sku) return;
-    const found = getCombinedProductPool().find(p => p.sku === sku);
+    const itemName = document.getElementById("inputItemName").value.trim();
+    const key = getProductKey(sku, itemName);
+    if (!key) return;
+    const found = getCombinedProductPool().find(p => getProductKey(p.sku, p.itemName) === key);
     if (found) {
-      if (!document.getElementById("inputItemName").value.trim()) {
+      if (!itemName && found.itemName) {
         document.getElementById("inputItemName").value = found.itemName;
       }
+      if (!sku && found.sku) {
+        document.getElementById("inputSku").value = found.sku;
+      }
       if (found.unit) document.getElementById("inputUnit").value = found.unit;
-      if (found.weeklySales !== "" && document.getElementById("inputWeeklySales").value === "") {
-        document.getElementById("inputWeeklySales").value = found.weeklySales;
+      const sharedSales = getEffectiveWeeklySales(found);
+      if (sharedSales !== "" && document.getElementById("inputWeeklySales").value === "") {
+        document.getElementById("inputWeeklySales").value = sharedSales;
       }
       updateModalSellPreview();
     }
@@ -372,47 +414,78 @@
     return Math.round((expUTC - todayUTC) / 86400000);
   }
 
-  // 核心完銷評估計算：扣掉到期前 3 天下架緩衝
-  function evaluateSellThrough(qty, expiryDateStr, weeklySales) {
-    const diffDay = getDayDiff(expiryDateStr);
-    if (diffDay === null) return { status: "UNKNOWN" };
-    if (weeklySales === "" || weeklySales === null || weeklySales === undefined || isNaN(Number(weeklySales)) || Number(weeklySales) <= 0) {
-      return { status: "NO_DATA", diffDay };
-    }
-    const ws = Number(weeklySales);
-    const sellableDays = Math.max(0, diffDay - 3);
-    const sellableWeeks = (sellableDays / 7).toFixed(1);
-    const estSellable = Math.floor((ws / 7) * sellableDays);
-    const gap = Number(qty) - estSellable;
-    return {
-      status: gap > 0 ? "RISK" : "OK",
-      diffDay,
-      sellableDays,
-      sellableWeeks,
-      estSellable,
-      gap
-    };
+  // 建立每筆紀錄的「FIFO 累計庫存評估 Map」：同品項按到期日先後排序，累計該批及之前批次總量，對比到該到期日為止的預估可銷量
+  function buildFifoEvaluationMap() {
+    const map = new Map();
+    const groups = new Map();
+
+    (state.items || []).forEach(it => {
+      if (it.status === "已出清/下架") return;
+      const key = getProductKey(it.sku, it.itemName);
+      if (!key) return;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(it);
+    });
+
+    groups.forEach((groupList) => {
+      // 依到期日由近到遠排序（FIFO 先進先出）
+      groupList.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
+      const sharedWs = getEffectiveWeeklySales(groupList[0]);
+      let cumQty = 0;
+
+      groupList.forEach(it => {
+        cumQty += Number(it.qty) || 0;
+        const diffDay = getDayDiff(it.expiryDate);
+        if (diffDay === null) {
+          map.set(it.id, { status: "UNKNOWN", weeklySales: sharedWs });
+          return;
+        }
+        if (sharedWs === "" || sharedWs === null || sharedWs === undefined || isNaN(Number(sharedWs)) || Number(sharedWs) <= 0) {
+          map.set(it.id, { status: "NO_DATA", weeklySales: "", diffDay, cumQty });
+          return;
+        }
+        const ws = Number(sharedWs);
+        const sellableDays = Math.max(0, diffDay - 3);
+        const sellableWeeks = (sellableDays / 7).toFixed(1);
+        const estSellable = Math.floor((ws / 7) * sellableDays);
+        const gap = cumQty - estSellable;
+
+        map.set(it.id, {
+          status: gap > 0 ? "RISK" : "OK",
+          weeklySales: ws,
+          diffDay,
+          sellableWeeks,
+          estSellable,
+          cumQty,
+          gap,
+          batchCount: groupList.length
+        });
+      });
+    });
+
+    return map;
   }
 
-  function renderSellThroughBadge(it) {
+  function renderSellThroughBadge(it, fifoMap) {
     if (it.status === "已出清/下架") {
       return `<span class="text-[11px] text-slate-400">已結案</span>`;
     }
-    const ev = evaluateSellThrough(it.qty, it.expiryDate, it.weeklySales);
+    const ev = (fifoMap && fifoMap.get(it.id)) || { status: "NO_DATA" };
     if (ev.status === "NO_DATA") {
-      return `<span class="text-[11px] text-slate-400">請輸入前4週週均銷</span>`;
+      return `<span class="text-[11px] text-slate-400">輸入同品項週均銷即可試算</span>`;
     }
+    const multiHint = ev.batchCount > 1 ? `（含先前批次累計 ${ev.cumQty} ${it.unit}）` : "";
     if (ev.status === "RISK") {
       return `
         <div class="space-y-0.5">
-          <span class="inline-block px-2 py-0.5 rounded bg-red-600 text-white font-extrabold text-[11px]">⚠️ 賣不完（剩 ${ev.gap} ${it.unit}）</span>
-          <div class="text-[10px] text-red-700 font-semibold">扣緩衝剩 ${ev.sellableWeeks} 週，正常僅能賣 ${ev.estSellable} ${it.unit} → 建議報特價</div>
+          <span class="inline-block px-2 py-0.5 rounded bg-red-600 text-white font-extrabold text-[11px]">⚠️ 賣不完（累計剩 ${ev.gap} ${it.unit}）</span>
+          <div class="text-[10px] text-red-700 font-semibold">扣緩衝剩 ${ev.sellableWeeks} 週，可賣 ${ev.estSellable} ${it.unit}${multiHint} → 建議報特價</div>
         </div>`;
     }
     return `
       <div class="space-y-0.5">
         <span class="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[11px]">✅ 正常銷售可完銷</span>
-        <div class="text-[10px] text-slate-500">扣緩衝剩 ${ev.sellableWeeks} 週，預估可賣 ${ev.estSellable} ${it.unit}</div>
+        <div class="text-[10px] text-slate-500">扣緩衝剩 ${ev.sellableWeeks} 週，可賣 ${ev.estSellable} ${it.unit}${multiHint}</div>
       </div>`;
   }
 
@@ -427,14 +500,20 @@
       box.classList.add("hidden");
       return;
     }
-    const ev = evaluateSellThrough(qty, expiryDate, ws);
+    const diffDay = getDayDiff(expiryDate);
+    if (diffDay === null) return;
+    const sellableDays = Math.max(0, diffDay - 3);
+    const sellableWeeks = (sellableDays / 7).toFixed(1);
+    const estSellable = Math.floor((Number(ws) / 7) * sellableDays);
+    const gap = qty - estSellable;
+
     box.classList.remove("hidden");
-    if (ev.status === "RISK") {
+    if (gap > 0) {
       box.className = "rounded-lg p-2.5 text-xs font-bold border bg-red-50 border-red-300 text-red-900";
-      box.innerHTML = `⚠️ 完銷試算：距離到期扣 3 天緩衝剩 ${ev.sellableWeeks} 週，以週均銷 ${ws} 推估僅能賣出 ${ev.estSellable} ${unit}，預計會剩 <span class="underline text-red-700 font-extrabold">${ev.gap} ${unit}</span> 賣不完，建議提報特價活動！`;
+      box.innerHTML = `⚠️ 單批完銷參考：距離到期扣 3 天緩衝剩 ${sellableWeeks} 週，以週均銷 ${ws} 推估可賣 ${estSellable} ${unit}，若本批 ${qty} ${unit} 單獨看會剩 <span class="underline text-red-700 font-extrabold">${gap} ${unit}</span>（清單中會再自動把同品項前面批次一起累計評估）。`;
     } else {
       box.className = "rounded-lg p-2.5 text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-900";
-      box.innerHTML = `✅ 完銷試算：距離到期扣 3 天緩衝剩 ${ev.sellableWeeks} 週，以週均銷 ${ws} 推估可賣出 ${ev.estSellable} ${unit}，目前庫存 ${qty} ${unit} 應可正常銷售完畢。`;
+      box.innerHTML = `✅ 單批完銷參考：距離到期扣 3 天緩衝剩 ${sellableWeeks} 週，以週均銷 ${ws} 推估可賣 ${estSellable} ${unit}，本批 ${qty} ${unit} 應可正常銷售完畢。`;
     }
   }
 
@@ -603,7 +682,6 @@
     renderTable();
   }
 
-  // 一鍵切換到「每月10號前促銷申請評估視角」（涵蓋下個月 + 下下個月全月到期品項）
   function activatePromoAuditView() {
     state.filterMode = "PROMO_AUDIT";
     state.selectedDateFilter = "";
@@ -621,10 +699,11 @@
   }
 
   function renderAll() {
+    const fifoMap = buildFifoEvaluationMap();
     renderPromoBanner();
-    renderStats();
-    renderCalendar();
-    renderTable();
+    renderStats(fifoMap);
+    renderCalendar(fifoMap);
+    renderTable(fifoMap);
   }
 
   function renderPromoBanner() {
@@ -650,10 +729,10 @@
     document.getElementById("promoBannerTitle").textContent =
       `申請「${nextM} 月特價活動」時，請務必一併評估「${next2M} 月全月到期」品項！`;
     document.getElementById("promoBannerDesc").textContent =
-      `避免等到 ${next2M} 月才做特價來不及出清：目前 ${nextM} 月與 ${next2M} 月共有 ${candidates.length} 筆追蹤中品項，填入「前 4 週平均週銷量」即可自動試算是否賣得完。`;
+      `避免等到 ${next2M} 月才做特價來不及出清：目前 ${nextM} 月與 ${next2M} 月共有 ${candidates.length} 筆追蹤中品項，同品項輸入一次週均銷即可全批次連動試算。`;
   }
 
-  function renderStats() {
+  function renderStats(fifoMap) {
     let c2W = 0;
     let cUnsellable = 0;
     let cTotal = 0;
@@ -662,8 +741,8 @@
       cTotal++;
       const dDay = getDayDiff(it.expiryDate);
       if (dDay !== null && dDay >= 0 && dDay <= 14) c2W++;
-      const ev = evaluateSellThrough(it.qty, it.expiryDate, it.weeklySales);
-      if (ev.status === "RISK") cUnsellable++;
+      const ev = fifoMap.get(it.id);
+      if (ev && ev.status === "RISK") cUnsellable++;
     });
     document.getElementById("stat2W").textContent = c2W;
     document.getElementById("statUnsellable").textContent = cUnsellable;
@@ -671,7 +750,7 @@
     document.getElementById("statTotal").textContent = cTotal;
   }
 
-  function renderCalendar() {
+  function renderCalendar(fifoMap) {
     const y = state.viewYear;
     const m = state.viewMonth;
     const ymStr = `${y}-${String(m).padStart(2, "0")}`;
@@ -701,8 +780,7 @@
       cell.onclick = () => {
         state.filterMode = "DATE";
         state.selectedDateFilter = dateStr;
-        renderCalendar();
-        renderTable();
+        renderAll();
         if (window.innerWidth < 768 && dayItems.length > 0) {
           document.getElementById("detailSection").scrollIntoView({ behavior: "smooth" });
         }
@@ -711,13 +789,13 @@
       const desktopBadgesHtml = dayItems.map(it => {
         const dMonth = getMonthDiff(it.expiryDate);
         const dDay = getDayDiff(it.expiryDate);
-        const ev = evaluateSellThrough(it.qty, it.expiryDate, it.weeklySales);
+        const ev = fifoMap.get(it.id);
         let boxStyle = "bg-emerald-50 text-emerald-950 border-emerald-300";
         let qtyPillStyle = "bg-emerald-700 text-white";
         if (it.status === "已出清/下架") {
           boxStyle = "bg-slate-100 text-slate-400 border-slate-200 line-through";
           qtyPillStyle = "bg-slate-400 text-white";
-        } else if ((dDay !== null && dDay >= 0 && dDay <= 14) || ev.status === "RISK") {
+        } else if ((dDay !== null && dDay >= 0 && dDay <= 14) || (ev && ev.status === "RISK")) {
           boxStyle = "bg-rose-100 text-rose-950 border-rose-400";
           qtyPillStyle = "bg-rose-700 text-white";
         } else if (dMonth !== null && dMonth <= 1) {
@@ -732,7 +810,7 @@
           <div onclick='event.stopPropagation(); openItemModal(${JSON.stringify(it)})'
                class="flex items-center justify-between gap-1 text-[11px] leading-tight px-1.5 py-1 rounded border font-semibold ${boxStyle}"
                title="${escapeAttr(it.itemName)} (${escapeAttr(it.sku || "無貨號")}) 共${it.qty}${escapeAttr(it.unit)}｜${escapeAttr(it.note || "")}">
-            <span class="truncate min-w-0 flex-1">${ev.status === "RISK" ? "⚠️" : ""}${it.itemName}</span>
+            <span class="truncate min-w-0 flex-1">${ev && ev.status === "RISK" ? "⚠️" : ""}${it.itemName}</span>
             <span class="shrink-0 text-[10px] px-1 py-0.2 rounded font-extrabold ${qtyPillStyle}">${it.qty}${it.unit}</span>
           </div>`;
       }).join("");
@@ -748,8 +826,8 @@
           mobilePillStyle = "bg-slate-100 text-slate-500 border-slate-200";
         } else if (activeItems.some(it => {
           const d = getDayDiff(it.expiryDate);
-          const ev = evaluateSellThrough(it.qty, it.expiryDate, it.weeklySales);
-          return (d !== null && d >= 0 && d <= 14) || ev.status === "RISK";
+          const ev = fifoMap.get(it.id);
+          return (d !== null && d >= 0 && d <= 14) || (ev && ev.status === "RISK");
         })) {
           mobilePillStyle = "bg-rose-600 text-white border-rose-700";
         } else if (activeItems.some(it => { const mDiff = getMonthDiff(it.expiryDate); return mDiff !== null && mDiff <= 1; })) {
@@ -792,26 +870,35 @@
     }
   }
 
-  async function saveInlineWeeklySales(id, rawVal) {
+  // 更新某品項的共用週均銷量：本機所有同品項批次立即連動，並同步寫回後端
+  async function saveSharedWeeklySales(sourceItem, rawVal) {
     const val = rawVal === "" ? "" : Number(rawVal);
     if (val !== "" && (isNaN(val) || val < 0)) return alert("請輸入有效的週均銷數字");
+
+    const targetKey = getProductKey(sourceItem.sku, sourceItem.itemName);
+    state.items.forEach(it => {
+      if (getProductKey(it.sku, it.itemName) === targetKey) {
+        it.weeklySales = val;
+      }
+    });
+    renderAll();
+
     await postData({
       action: "UPDATE_WEEKLY_SALES",
-      id,
+      id: sourceItem.id,
       pin: state.pin,
       weeklySales: val
     });
   }
 
-  function renderTable() {
+  function renderTable(fifoMap) {
     const ymStr = `${state.viewYear}-${String(state.viewMonth).padStart(2, "0")}`;
     let list = [];
     if (state.filterMode === "PROMO_AUDIT") {
       list = getPromoCycleCandidates();
-      // 促銷評估模式：優先把「預估賣不完數量最多」的排最前面，其次按到期日排序
       list.sort((a, b) => {
-        const evA = evaluateSellThrough(a.qty, a.expiryDate, a.weeklySales);
-        const evB = evaluateSellThrough(b.qty, b.expiryDate, b.weeklySales);
+        const evA = fifoMap.get(a.id) || {};
+        const evB = fifoMap.get(b.id) || {};
         const gapA = evA.status === "RISK" ? evA.gap : -1;
         const gapB = evB.status === "RISK" ? evB.gap : -1;
         if (gapB !== gapA) return gapB - gapA;
@@ -821,7 +908,7 @@
       const nextM = (curM % 12) + 1;
       const next2M = ((curM + 1) % 12) + 1;
       document.getElementById("listTitle").textContent =
-        `🎯 10號前促銷申請評估清單：涵蓋 ${nextM} 月與 ${next2M} 月全部到期品項（共 ${list.length} 筆，滯銷風險優先排序）`;
+        `🎯 10號前促銷申請評估清單：涵蓋 ${nextM} 月與 ${next2M} 月全部到期品項（共 ${list.length} 筆）`;
     } else if (state.filterMode === "DATE" && state.selectedDateFilter) {
       list = state.items.filter(it => it.expiryDate === state.selectedDateFilter);
       list.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
@@ -846,7 +933,8 @@
     list.forEach(it => {
       const dMonth = getMonthDiff(it.expiryDate);
       const dDay = getDayDiff(it.expiryDate);
-      const ev = evaluateSellThrough(it.qty, it.expiryDate, it.weeklySales);
+      const ev = fifoMap.get(it.id) || {};
+      const sharedWs = getEffectiveWeeklySales(it);
       const rowHighlight = ev.status === "RISK" ? "bg-red-50/60 hover:bg-red-50" : "hover:bg-slate-50";
 
       const tr = document.createElement("tr");
@@ -861,14 +949,14 @@
         <td class="p-2.5 font-extrabold text-indigo-900 whitespace-nowrap">${it.qty} ${it.unit}</td>
         <td class="p-2.5 whitespace-nowrap">
           <div class="flex items-center gap-1">
-            <input type="number" min="0" step="0.1" value="${it.weeklySales === "" ? "" : it.weeklySales}"
-                   onchange="saveInlineWeeklySales('${it.id}', this.value)"
+            <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
+                   onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
                    placeholder="週均銷"
                    class="w-16 px-1.5 py-1 text-xs border border-slate-300 rounded bg-white font-bold text-right focus:ring-2 focus:ring-amber-500 outline-none" />
             <span class="text-[11px] text-slate-500">${it.unit}/週</span>
           </div>
         </td>
-        <td class="p-2.5">${renderSellThroughBadge(it)}</td>
+        <td class="p-2.5">${renderSellThroughBadge(it, fifoMap)}</td>
         <td class="p-2.5 space-y-0.5 max-w-[180px]">
           <div class="font-semibold text-slate-800">${it.status}</div>
           <div class="text-[11px] text-slate-500 truncate" title="${escapeAttr(it.note || "")}">${it.note || "-"}</div>
@@ -894,24 +982,23 @@
             <p class="text-[11px] font-mono text-slate-500">貨號：${it.sku || "-"} ｜ 狀態：${it.status}</p>
           </div>
           <div class="shrink-0 bg-indigo-900 text-white px-2.5 py-1.5 rounded-lg text-center min-w-[68px]">
-            <div class="text-[10px] text-indigo-200 leading-none">總數量</div>
+            <div class="text-[10px] text-indigo-200 leading-none">本批數量</div>
             <div class="text-sm font-extrabold mt-0.5">${it.qty} ${it.unit}</div>
           </div>
         </div>
 
-        <!-- 手機版快速輸入前4週平均週銷量 -->
         <div class="flex items-center justify-between gap-2 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
-          <span class="text-xs font-bold text-amber-950">前4週週均銷：</span>
+          <span class="text-xs font-bold text-amber-950">前4週週均銷（共用）：</span>
           <div class="flex items-center gap-1">
-            <input type="number" min="0" step="0.1" value="${it.weeklySales === "" ? "" : it.weeklySales}"
-                   onchange="saveInlineWeeklySales('${it.id}', this.value)"
+            <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
+                   onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
                    placeholder="輸入"
                    class="w-20 px-2 py-1 text-xs border border-amber-300 rounded bg-white font-bold text-right" />
             <span class="text-xs text-slate-600">${it.unit}/週</span>
           </div>
         </div>
 
-        <div>${renderSellThroughBadge(it)}</div>
+        <div>${renderSellThroughBadge(it, fifoMap)}</div>
 
         ${it.note ? `<div class="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">${it.note}</div>` : ""}
 
@@ -932,7 +1019,8 @@
     document.getElementById("inputSku").value = sourceItem.sku || "";
     document.getElementById("inputItemName").value = sourceItem.itemName || "";
     document.getElementById("inputUnit").value = sourceItem.unit || "包";
-    document.getElementById("inputWeeklySales").value = sourceItem.weeklySales ?? "";
+    const sharedWs = getEffectiveWeeklySales(sourceItem);
+    document.getElementById("inputWeeklySales").value = sharedWs ?? "";
     document.getElementById("inputStatus").value = "追蹤中";
     document.getElementById("inputNote").value = "";
     const container = document.getElementById("locationRows");
@@ -954,7 +1042,8 @@
     document.getElementById("inputSku").value = existing ? existing.sku : "";
     document.getElementById("inputItemName").value = existing ? existing.itemName : "";
     document.getElementById("inputUnit").value = existing ? existing.unit : "包";
-    document.getElementById("inputWeeklySales").value = existing && existing.weeklySales !== "" ? existing.weeklySales : "";
+    const sharedWs = existing ? getEffectiveWeeklySales(existing) : "";
+    document.getElementById("inputWeeklySales").value = sharedWs !== "" ? sharedWs : "";
     document.getElementById("inputStatus").value = existing ? existing.status : "追蹤中";
 
     const parsed = parseNoteAndLocations(existing ? existing.note : "", existing ? existing.qty : "");
@@ -1054,13 +1143,15 @@
 
   function exportCSV() {
     if (state.items.length === 0) return alert("目前無效期資料可匯出！");
-    const headers = ["紀錄ID", "到期日期", "品項名稱", "貨號", "目前庫存", "單位", "前4週週均銷", "完銷評估結果", "擺放位置/備註", "狀態", "操作人員", "最後更新時間"];
+    const fifoMap = buildFifoEvaluationMap();
+    const headers = ["紀錄ID", "到期日期", "品項名稱", "貨號", "本批庫存", "單位", "前4週週均銷", "FIFO完銷評估結果", "擺放位置/備註", "狀態", "操作人員", "最後更新時間"];
     const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = state.items.map(it => {
-      const ev = evaluateSellThrough(it.qty, it.expiryDate, it.weeklySales);
-      const evalStr = ev.status === "RISK" ? `賣不完(預估剩${ev.gap}${it.unit}，建議報特價)` : (ev.status === "OK" ? "正常銷售可完銷" : "未填週均銷");
+      const ev = fifoMap.get(it.id) || {};
+      const sharedWs = getEffectiveWeeklySales(it);
+      const evalStr = ev.status === "RISK" ? `賣不完(累計剩${ev.gap}${it.unit}，建議報特價)` : (ev.status === "OK" ? "正常銷售可完銷" : "未填週均銷");
       return [
-        it.id, it.expiryDate, it.itemName, it.sku, it.qty, it.unit, it.weeklySales, evalStr,
+        it.id, it.expiryDate, it.itemName, it.sku, it.qty, it.unit, sharedWs, evalStr,
         it.note, it.status, it.staff, it.updatedAt
       ].map(esc).join(",");
     });
