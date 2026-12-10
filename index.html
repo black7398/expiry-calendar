@@ -16,12 +16,13 @@
 </script>
 
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
-      <div>
-        <h1 class="text-base md:text-lg font-bold tracking-wide">商品效期月曆管理系統</h1>
-        <p class="text-[11px] md:text-xs text-indigo-200">同品項週均銷自動連動 ＋ FIFO 累計完銷試算 ＋ 每月 10 號前促銷評估</p>
+    <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center gap-2">
+      <div class="min-w-0">
+        <h1 class="text-base md:text-lg font-bold tracking-wide truncate">商品效期月曆管理系統</h1>
+        <p class="text-[11px] md:text-xs text-indigo-200 truncate">樂觀即時更新 ＋ 背景佇列同步 ＋ FIFO 累計完銷試算</p>
       </div>
-      <div id="userBadge" class="hidden flex items-center gap-2">
+      <div id="userBadge" class="hidden flex items-center gap-2 shrink-0">
+        <span id="syncStatusPill" class="text-[11px] px-2 py-1 rounded font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">已同步</span>
         <span id="userLabel" class="text-xs px-2.5 py-1 rounded font-bold bg-amber-400 text-slate-900"></span>
         <button type="button" onclick="logout()" class="text-xs bg-indigo-800 hover:bg-indigo-700 px-2.5 py-1.5 rounded border border-indigo-600">登出</button>
       </div>
@@ -71,7 +72,7 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="fetchExpiryData()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">↻ 更新</button>
+        <button type="button" onclick="flushQueueAndRefresh()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">↻ 立即同步/更新</button>
         <button type="button" onclick="exportCSV()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">⬇ 匯出</button>
         <button type="button" onclick="openItemModal()" class="px-3.5 py-2 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white text-xs md:text-sm font-bold shadow">＋ 登入新效期</button>
       </div>
@@ -240,11 +241,13 @@
 
       <div class="flex gap-2 pt-2">
         <button type="button" onclick="closeItemModal()" class="flex-1 py-2.5 rounded-lg border border-slate-300 font-bold text-slate-600">取消</button>
-        <button type="button" onclick="submitItem()" class="flex-1 py-2.5 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white font-bold">儲存紀錄</button>
+        <button type="button" onclick="submitItem(false)" class="flex-1 py-2.5 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white font-bold">儲存並關閉</button>
+        <button type="button" onclick="submitItem(true)" class="flex-1 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold">儲存並續登下一筆</button>
       </div>
     </div>
   </div>
 
+  <!-- 僅於初始登入或手動強制重新整理時使用 -->
   <div id="loadingOverlay" class="hidden fixed inset-0 bg-white/70 z-50 flex items-center justify-center">
     <div class="bg-slate-900 text-white px-5 py-3 rounded-full text-sm font-bold shadow-lg">資料同步中...</div>
   </div>
@@ -259,8 +262,58 @@
     filterMode: "MONTH",
     selectedDateFilter: "",
     items: [],
-    catalog: []
+    catalog: [],
+    pendingQueue: [],
+    isFlushing: false
   };
+
+  function updateSyncBadge() {
+    const pill = document.getElementById("syncStatusPill");
+    if (!pill) return;
+    const count = state.pendingQueue.length;
+    if (count > 0 || state.isFlushing) {
+      pill.textContent = count > 0 ? `背景寫入中（${count}筆）` : "背景寫入中...";
+      pill.className = "text-[11px] px-2 py-1 rounded font-bold bg-amber-400 text-slate-950";
+    } else {
+      pill.textContent = "已同步";
+      pill.className = "text-[11px] px-2 py-1 rounded font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40";
+    }
+  }
+
+  function enqueueBackgroundAction(payload) {
+    state.pendingQueue.push(payload);
+    updateSyncBadge();
+    processBackgroundQueue();
+  }
+
+  async function processBackgroundQueue() {
+    if (state.isFlushing || state.pendingQueue.length === 0) {
+      updateSyncBadge();
+      return;
+    }
+    state.isFlushing = true;
+    updateSyncBadge();
+
+    while (state.pendingQueue.length > 0) {
+      const task = state.pendingQueue.shift();
+      updateSyncBadge();
+      try {
+        const res = await fetch(GAS_URL, {
+          method: "POST",
+          body: JSON.stringify(task)
+        });
+        const result = await res.json();
+        if (result.status !== "ok") {
+          console.error("背景寫入失敗：", result.message);
+        }
+      } catch (e) {
+        console.error("背景寫入網路異常：", e);
+      }
+    }
+
+    state.isFlushing = false;
+    updateSyncBadge();
+  }
 
   function getProductKey(sku, itemName) {
     const cleanSku = String(sku || "").trim();
@@ -504,7 +557,7 @@
     box.classList.remove("hidden");
     if (gap > 0) {
       box.className = "rounded-lg p-2.5 text-xs font-bold border bg-red-50 border-red-300 text-red-900";
-      box.innerHTML = `⚠️ 單批完銷參考：距離到期扣 3 天緩衝剩 ${sellableWeeks} 週，以週均銷 ${ws} 推估可賣 ${estSellable} ${unit}，若本批 ${qty} ${unit} 單獨看會剩 <span class="underline text-red-700 font-extrabold">${gap} ${unit}</span>（清單中會再自動把同品項前面批次一起累計評估）。`;
+      box.innerHTML = `⚠️ 單批完銷參考：距離到期扣 3 天緩衝剩 ${sellableWeeks} 週，以週均銷 ${ws} 推估可賣 ${estSellable} ${unit}，若本批 ${qty} ${unit} 單獨看會剩 <span class="underline text-red-700 font-extrabold">${gap} ${unit}</span>。`;
     } else {
       box.className = "rounded-lg p-2.5 text-xs font-bold border bg-emerald-50 border-emerald-300 text-emerald-900";
       box.innerHTML = `✅ 單批完銷參考：距離到期扣 3 天緩衝剩 ${sellableWeeks} 週，以週均銷 ${ws} 推估可賣 ${estSellable} ${unit}，本批 ${qty} ${unit} 應可正常銷售完畢。`;
@@ -623,6 +676,7 @@
     document.getElementById("appView").classList.remove("hidden");
     document.getElementById("userBadge").classList.remove("hidden");
     document.getElementById("userLabel").textContent = user;
+    updateSyncBadge();
     renderAll();
   }
 
@@ -637,8 +691,12 @@
     state.catalog = data.catalog || [];
   }
 
-  async function fetchExpiryData() {
+  // 手動按更新時：先等背景佇列寫完，再拉取最新雲端資料
+  async function flushQueueAndRefresh() {
     showLoading(true);
+    while (state.pendingQueue.length > 0 || state.isFlushing) {
+      await new Promise(r => setTimeout(r, 150));
+    }
     try {
       await loadItemsOnly();
       renderAll();
@@ -672,8 +730,7 @@
   function showAllMonthItems() {
     state.filterMode = "MONTH";
     state.selectedDateFilter = "";
-    renderCalendar(buildFifoEvaluationMap());
-    renderTable(buildFifoEvaluationMap());
+    renderAll();
   }
 
   function activatePromoAuditView() {
@@ -863,7 +920,8 @@
     }
   }
 
-  async function saveSharedWeeklySales(sourceItem, rawVal) {
+  // 樂觀更新週均銷：畫面秒改，寫入排入背景佇列
+  function saveSharedWeeklySales(sourceItem, rawVal) {
     const val = rawVal === "" ? "" : Number(rawVal);
     if (val !== "" && (isNaN(val) || val < 0)) return alert("請輸入有效的週均銷數字");
 
@@ -875,7 +933,7 @@
     });
     renderAll();
 
-    await postData({
+    enqueueBackgroundAction({
       action: "UPDATE_WEEKLY_SALES",
       id: sourceItem.id,
       pin: state.pin,
@@ -883,7 +941,6 @@
     });
   }
 
-  // 獨立取得「已排序好」的清單，確保電腦與手機使用同一份排序結果
   function getSortedDisplayItems(fifoMap) {
     const ymStr = `${state.viewYear}-${String(state.viewMonth).padStart(2, "0")}`;
     let list = [];
@@ -1075,13 +1132,15 @@
     updateModalSellPreview();
 
     document.getElementById("itemModal").classList.remove("hidden");
+    setTimeout(() => document.getElementById("quickSearchInput").focus(), 50);
   }
 
   function closeItemModal() {
     document.getElementById("itemModal").classList.add("hidden");
   }
 
-  async function submitItem() {
+  // 樂觀更新新增/修改：立刻反映在畫面與主檔快取，背景寫入 GAS
+  function submitItem(keepOpenForNext = false) {
     const id = document.getElementById("editItemId").value;
     const expiryDate = document.getElementById("inputExpiryDate").value;
     const sku = document.getElementById("inputSku").value.trim();
@@ -1113,10 +1172,41 @@
       ? `[位置：${locEntries.join(", ")}]${extraNote ? " " + extraNote : ""}`
       : extraNote;
 
-    closeItemModal();
-    await postData({
+    const targetId = id || ("EXP-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    const recordObj = {
+      id: targetId,
+      expiryDate,
+      itemName,
+      sku,
+      qty: totalQty,
+      unit,
+      weeklySales,
+      status,
+      note: combinedNote,
+      staff: state.staff,
+      updatedAt: "剛剛（待同步）"
+    };
+
+    if (id) {
+      const idx = state.items.findIndex(x => x.id === id);
+      if (idx > -1) state.items[idx] = { ...state.items[idx], ...recordObj };
+    } else {
+      state.items.push(recordObj);
+    }
+
+    if (saveToCatalog) {
+      const key = getProductKey(sku, itemName);
+      const catIdx = state.catalog.findIndex(c => getProductKey(c.sku, c.itemName) === key);
+      const catEntry = { sku, itemName, unit, weeklySales };
+      if (catIdx > -1) state.catalog[catIdx] = { ...state.catalog[catIdx], ...catEntry };
+      else state.catalog.push(catEntry);
+    }
+
+    renderAll();
+
+    enqueueBackgroundAction({
       action: id ? "UPDATE_EXPIRY" : "ADD_EXPIRY",
-      id,
+      id: targetId,
       pin: state.pin,
       expiryDate,
       sku,
@@ -1129,35 +1219,32 @@
       saveToCatalog,
       staff: state.staff
     });
-  }
 
-  async function deleteItem(id) {
-    if (!confirm("確定要刪除此筆效期紀錄嗎？")) return;
-    await postData({ action: "DELETE_EXPIRY", id, pin: state.pin });
-  }
-
-  async function postData(payload) {
-    showLoading(true);
-    try {
-      const res = await fetch(GAS_URL, {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-      const result = await res.json();
-      if (result.status !== "ok") {
-        alert(result.message || "操作失敗");
-        showLoading(false);
-        return false;
-      }
-      await loadItemsOnly();
-      renderAll();
-      showLoading(false);
-      return true;
-    } catch (e) {
-      alert("連線發生錯誤，請稍後再試。");
-      showLoading(false);
-      return false;
+    if (keepOpenForNext) {
+      document.getElementById("editItemId").value = "";
+      document.getElementById("modalTitle").textContent = "登入新商品效期（續登）";
+      document.getElementById("quickSearchInput").value = "";
+      document.getElementById("inputSku").value = "";
+      document.getElementById("inputItemName").value = "";
+      document.getElementById("inputWeeklySales").value = "";
+      document.getElementById("inputNote").value = "";
+      const container = document.getElementById("locationRows");
+      container.innerHTML = "";
+      addLocationRow("", "");
+      addLocationRow("", "");
+      recalcTotalQty();
+      updateModalSellPreview();
+      setTimeout(() => document.getElementById("quickSearchInput").focus(), 50);
+    } else {
+      closeItemModal();
     }
+  }
+
+  function deleteItem(id) {
+    if (!confirm("確定要刪除此筆效期紀錄嗎？")) return;
+    state.items = state.items.filter(x => x.id !== id);
+    renderAll();
+    enqueueBackgroundAction({ action: "DELETE_EXPIRY", id, pin: state.pin });
   }
 
   function exportCSV() {
