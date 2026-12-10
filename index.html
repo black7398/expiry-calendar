@@ -13,13 +13,14 @@
 
 <script>
   const GAS_URL = "https://script.google.com/macros/s/AKfycbxX9-IsYrMWhEawI9UDHd2-vxEzm--ZG6AGgcWkGvTxv4cwFuKSAP0ek8cffvKgIZlj/exec";
+  const CACHE_KEY = "EXPIRY_CALENDAR_CACHE_V1";
 </script>
 
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
     <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center gap-2">
       <div class="min-w-0">
         <h1 class="text-base md:text-lg font-bold tracking-wide truncate">商品效期月曆管理系統</h1>
-        <p class="text-[11px] md:text-xs text-indigo-200 truncate">樂觀即時更新 ＋ 背景佇列同步 ＋ FIFO 累計完銷試算</p>
+        <p class="text-[11px] md:text-xs text-indigo-200 truncate">登入零停頓 ＋ 樂觀即時更新 ＋ 背景佇列同步 ＋ FIFO 累計完銷試算</p>
       </div>
       <div id="userBadge" class="hidden flex items-center gap-2 shrink-0">
         <span id="syncStatusPill" class="text-[11px] px-2 py-1 rounded font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">已同步</span>
@@ -32,15 +33,17 @@
   <main id="loginView" class="max-w-md mx-auto mt-12 px-4">
     <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200 space-y-4">
       <h2 class="text-xl font-bold text-center text-slate-800">登入效期管理月曆</h2>
-      <div>
-        <label class="block text-sm font-medium text-slate-700 mb-1">操作人員姓名 / 員工編號</label>
-        <input id="loginUser" type="text" placeholder="例：988034 或 王小明" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
-      </div>
-      <div>
-        <label class="block text-sm font-medium text-slate-700 mb-1">系統 PIN 碼（預設 8888）</label>
-        <input id="loginPin" type="password" inputmode="numeric" placeholder="請輸入 PIN 碼" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
-      </div>
-      <button type="button" onclick="handleLogin()" class="w-full bg-indigo-900 hover:bg-indigo-800 text-white font-bold py-3 rounded-lg shadow transition">進入月曆系統</button>
+      <form onsubmit="event.preventDefault(); handleLogin();" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">操作人員姓名 / 員工編號</label>
+          <input id="loginUser" type="text" placeholder="例：988034 或 王小明" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">系統 PIN 碼</label>
+          <input id="loginPin" type="password" inputmode="numeric" placeholder="請輸入 PIN 碼" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
+        </div>
+        <button type="submit" class="w-full bg-indigo-900 hover:bg-indigo-800 text-white font-bold py-3 rounded-lg shadow transition">進入月曆系統</button>
+      </form>
     </div>
   </main>
 
@@ -247,7 +250,7 @@
     </div>
   </div>
 
-  <!-- 僅於初始登入或手動強制重新整理時使用 -->
+  <!-- 僅於首次完全無快取或手動強制重新整理時使用 -->
   <div id="loadingOverlay" class="hidden fixed inset-0 bg-white/70 z-50 flex items-center justify-center">
     <div class="bg-slate-900 text-white px-5 py-3 rounded-full text-sm font-bold shadow-lg">資料同步中...</div>
   </div>
@@ -264,8 +267,33 @@
     items: [],
     catalog: [],
     pendingQueue: [],
-    isFlushing: false
+    isFlushing: false,
+    isLoggedIn: false
   };
+
+  function saveCache() {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({
+        items: state.items,
+        catalog: state.catalog,
+        savedAt: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  function loadCache() {
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.items)) return false;
+      state.items = parsed.items || [];
+      state.catalog = parsed.catalog || [];
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
 
   function updateSyncBadge() {
     const pill = document.getElementById("syncStatusPill");
@@ -282,6 +310,7 @@
 
   function enqueueBackgroundAction(payload) {
     state.pendingQueue.push(payload);
+    saveCache();
     updateSyncBadge();
     processBackgroundQueue();
   }
@@ -312,6 +341,7 @@
     }
 
     state.isFlushing = false;
+    saveCache();
     updateSyncBadge();
   }
 
@@ -646,10 +676,64 @@
     return String(val ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   }
 
+  async function loadItemsOnly() {
+    const res = await fetch(GAS_URL, { cache: "no-store" });
+    const data = await res.json();
+    if (state.pendingQueue.length === 0 && !state.isFlushing) {
+      state.items = data.items || [];
+      state.catalog = data.catalog || [];
+      saveCache();
+    }
+  }
+
+  async function prefetchInBackground() {
+    try {
+      await loadItemsOnly();
+      if (state.isLoggedIn) {
+        renderAll();
+      }
+    } catch (e) {}
+  }
+
+  function enterCalendarApp(user, pin) {
+    state.staff = user;
+    state.pin = pin;
+    state.isLoggedIn = true;
+
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("appView").classList.remove("hidden");
+    document.getElementById("userBadge").classList.remove("hidden");
+    document.getElementById("userLabel").textContent = user;
+    updateSyncBadge();
+    renderAll();
+
+    prefetchInBackground();
+  }
+
   async function handleLogin() {
     const user = document.getElementById("loginUser").value.trim();
     const pin = document.getElementById("loginPin").value.trim();
     if (!user) return alert("請輸入操作人員姓名或員工編號！");
+
+    const hasCache = state.items.length > 0 || state.catalog.length > 0 || loadCache();
+
+    if (hasCache) {
+      enterCalendarApp(user, pin);
+      if (pin) {
+        fetch(GAS_URL, {
+          method: "POST",
+          body: JSON.stringify({ action: "VERIFY_LOGIN", pin })
+        })
+          .then(r => r.json())
+          .then(v => {
+            if (v && v.status !== "ok") {
+              alert(v.message || "PIN 碼錯誤");
+            }
+          })
+          .catch(() => {});
+      }
+      return;
+    }
 
     showLoading(true);
     try {
@@ -663,32 +747,24 @@
         return alert(verifyData.message || "PIN 碼錯誤");
       }
 
-      state.staff = user;
-      state.pin = pin;
       await loadItemsOnly();
     } catch (err) {
       showLoading(false);
       return alert("連線失敗，請確認 GAS_URL 是否正確且部署權限設為「所有人」。");
     }
     showLoading(false);
-
-    document.getElementById("loginView").classList.add("hidden");
-    document.getElementById("appView").classList.remove("hidden");
-    document.getElementById("userBadge").classList.remove("hidden");
-    document.getElementById("userLabel").textContent = user;
-    updateSyncBadge();
-    renderAll();
+    enterCalendarApp(user, pin);
   }
 
   function logout() {
-    location.reload();
-  }
-
-  async function loadItemsOnly() {
-    const res = await fetch(GAS_URL);
-    const data = await res.json();
-    state.items = data.items || [];
-    state.catalog = data.catalog || [];
+    state.isLoggedIn = false;
+    state.staff = "";
+    state.pin = "";
+    document.getElementById("loginPin").value = "";
+    document.getElementById("appView").classList.add("hidden");
+    document.getElementById("userBadge").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+    prefetchInBackground();
   }
 
   // 手動按更新時：先等背景佇列寫完，再拉取最新雲端資料
@@ -931,6 +1007,7 @@
         it.weeklySales = val;
       }
     });
+    saveCache();
     renderAll();
 
     enqueueBackgroundAction({
@@ -1202,6 +1279,7 @@
       else state.catalog.push(catEntry);
     }
 
+    saveCache();
     renderAll();
 
     enqueueBackgroundAction({
@@ -1243,6 +1321,7 @@
   function deleteItem(id) {
     if (!confirm("確定要刪除此筆效期紀錄嗎？")) return;
     state.items = state.items.filter(x => x.id !== id);
+    saveCache();
     renderAll();
     enqueueBackgroundAction({ action: "DELETE_EXPIRY", id, pin: state.pin });
   }
@@ -1276,6 +1355,9 @@
   function showLoading(show) {
     document.getElementById("loadingOverlay").classList.toggle("hidden", !show);
   }
+
+  loadCache();
+  prefetchInBackground();
 </script>
 </body>
 </html>
