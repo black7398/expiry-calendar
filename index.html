@@ -128,7 +128,7 @@
       <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2 justify-between items-center">
         <div>
           <h3 id="listTitle" class="font-bold text-sm text-slate-800">本月到期品項明細</h3>
-          <p class="text-[11px] text-slate-500">同品項（同貨號或同名）輸入一次「前4週週均銷」即全批次共用，並按到期先後累計評估完銷</p>
+          <p id="listSortHint" class="text-[11px] text-slate-500">同品項（同貨號或同名）輸入一次「前4週週均銷」即全批次共用，並按到期先後累計評估完銷</p>
         </div>
         <div class="flex items-center gap-3">
           <button type="button" onclick="activatePromoAuditView()" class="text-xs text-amber-700 font-extrabold hover:underline">🎯 本檔期促銷評估清單</button>
@@ -262,7 +262,6 @@
     catalog: []
   };
 
-  // 統一商品辨識 Key：有貨號優先用貨號，沒貨號則用標準品名（去空白與大小寫）
   function getProductKey(sku, itemName) {
     const cleanSku = String(sku || "").trim();
     if (cleanSku && cleanSku !== "-") return `SKU:${cleanSku}`;
@@ -270,12 +269,10 @@
     return cleanName ? `NAME:${cleanName}` : "";
   }
 
-  // 取得同品項的統一週均銷量（任一筆批次或商品主檔有填，即視為該品項共用週均銷）
   function getEffectiveWeeklySales(itemOrProd) {
     const key = getProductKey(itemOrProd.sku, itemOrProd.itemName);
     if (!key) return itemOrProd.weeklySales ?? "";
 
-    // 1. 優先看該商品所有批次中是否有填寫週均銷（取最新/非空值）
     const matchingItems = (state.items || []).filter(it => getProductKey(it.sku, it.itemName) === key);
     for (let i = matchingItems.length - 1; i >= 0; i--) {
       const ws = matchingItems[i].weeklySales;
@@ -284,7 +281,6 @@
       }
     }
 
-    // 2. 其次看商品主檔
     const catFound = (state.catalog || []).find(c => getProductKey(c.sku, c.itemName) === key);
     if (catFound && catFound.weeklySales !== "" && catFound.weeklySales !== null && catFound.weeklySales !== undefined && !isNaN(Number(catFound.weeklySales))) {
       return Number(catFound.weeklySales);
@@ -414,7 +410,6 @@
     return Math.round((expUTC - todayUTC) / 86400000);
   }
 
-  // 建立每筆紀錄的「FIFO 累計庫存評估 Map」：同品項按到期日先後排序，累計該批及之前批次總量，對比到該到期日為止的預估可銷量
   function buildFifoEvaluationMap() {
     const map = new Map();
     const groups = new Map();
@@ -428,7 +423,6 @@
     });
 
     groups.forEach((groupList) => {
-      // 依到期日由近到遠排序（FIFO 先進先出）
       groupList.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
       const sharedWs = getEffectiveWeeklySales(groupList[0]);
       let cumQty = 0;
@@ -678,15 +672,14 @@
   function showAllMonthItems() {
     state.filterMode = "MONTH";
     state.selectedDateFilter = "";
-    renderCalendar();
-    renderTable();
+    renderCalendar(buildFifoEvaluationMap());
+    renderTable(buildFifoEvaluationMap());
   }
 
   function activatePromoAuditView() {
     state.filterMode = "PROMO_AUDIT";
     state.selectedDateFilter = "";
-    renderCalendar();
-    renderTable();
+    renderAll();
     document.getElementById("detailSection").scrollIntoView({ behavior: "smooth" });
   }
 
@@ -870,7 +863,6 @@
     }
   }
 
-  // 更新某品項的共用週均銷量：本機所有同品項批次立即連動，並同步寫回後端
   async function saveSharedWeeklySales(sourceItem, rawVal) {
     const val = rawVal === "" ? "" : Number(rawVal);
     if (val !== "" && (isNaN(val) || val < 0)) return alert("請輸入有效的週均銷數字");
@@ -891,38 +883,55 @@
     });
   }
 
-  function renderTable(fifoMap) {
+  // 獨立取得「已排序好」的清單，確保電腦與手機使用同一份排序結果
+  function getSortedDisplayItems(fifoMap) {
     const ymStr = `${state.viewYear}-${String(state.viewMonth).padStart(2, "0")}`;
     let list = [];
+    let title = "";
+    let sortHint = "同品項（同貨號或同名）輸入一次「前4週週均銷」即全批次共用，並按到期先後累計評估完銷";
+
     if (state.filterMode === "PROMO_AUDIT") {
-      list = getPromoCycleCandidates();
+      list = [...getPromoCycleCandidates()];
       list.sort((a, b) => {
         const evA = fifoMap.get(a.id) || {};
         const evB = fifoMap.get(b.id) || {};
-        const gapA = evA.status === "RISK" ? evA.gap : -1;
-        const gapB = evB.status === "RISK" ? evB.gap : -1;
+        const gapA = evA.status === "RISK" ? Number(evA.gap) || 0 : -1;
+        const gapB = evB.status === "RISK" ? Number(evB.gap) || 0 : -1;
         if (gapB !== gapA) return gapB - gapA;
         return String(a.expiryDate).localeCompare(String(b.expiryDate));
       });
       const curM = new Date().getMonth() + 1;
       const nextM = (curM % 12) + 1;
       const next2M = ((curM + 1) % 12) + 1;
-      document.getElementById("listTitle").textContent =
-        `🎯 10號前促銷申請評估清單：涵蓋 ${nextM} 月與 ${next2M} 月全部到期品項（共 ${list.length} 筆）`;
+      title = `🎯 10號前促銷申請評估清單：涵蓋 ${nextM} 月與 ${next2M} 月全部到期品項（共 ${list.length} 筆）`;
+      sortHint = "已依「預估賣不完數量」由多到少排序（賣不完優先提報特價），同數值再依到期日排序";
     } else if (state.filterMode === "DATE" && state.selectedDateFilter) {
       list = state.items.filter(it => it.expiryDate === state.selectedDateFilter);
-      list.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
-      document.getElementById("listTitle").textContent = `${state.selectedDateFilter} 到期品項明細（共 ${list.length} 筆）`;
+      list.sort((a, b) => {
+        const evA = fifoMap.get(a.id) || {};
+        const evB = fifoMap.get(b.id) || {};
+        const gapA = evA.status === "RISK" ? Number(evA.gap) || 0 : -1;
+        const gapB = evB.status === "RISK" ? Number(evB.gap) || 0 : -1;
+        if (gapB !== gapA) return gapB - gapA;
+        return String(a.itemName || "").localeCompare(String(b.itemName || ""));
+      });
+      title = `${state.selectedDateFilter} 到期品項明細（共 ${list.length} 筆）`;
     } else {
       list = state.items.filter(it => String(it.expiryDate || "").startsWith(ymStr));
       list.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
-      document.getElementById("listTitle").textContent = `${state.viewYear} 年 ${state.viewMonth} 月全部到期品項（共 ${list.length} 筆）`;
+      title = `${state.viewYear} 年 ${state.viewMonth} 月全部到期品項（共 ${list.length} 筆）`;
     }
+
+    return { list, title, sortHint };
+  }
+
+  function renderTable(fifoMap) {
+    const { list, title, sortHint } = getSortedDisplayItems(fifoMap);
+    document.getElementById("listTitle").textContent = title;
+    document.getElementById("listSortHint").textContent = sortHint;
 
     const tbody = document.getElementById("itemTableBody");
     const mobileCards = document.getElementById("mobileItemCards");
-    tbody.innerHTML = "";
-    mobileCards.innerHTML = "";
 
     if (list.length === 0) {
       tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-400">此檢視條件下尚無到期品項</td></tr>`;
@@ -930,86 +939,96 @@
       return;
     }
 
-    list.forEach(it => {
+    const desktopHtml = list.map(it => {
       const dMonth = getMonthDiff(it.expiryDate);
       const dDay = getDayDiff(it.expiryDate);
       const ev = fifoMap.get(it.id) || {};
       const sharedWs = getEffectiveWeeklySales(it);
       const rowHighlight = ev.status === "RISK" ? "bg-red-50/60 hover:bg-red-50" : "hover:bg-slate-50";
 
-      const tr = document.createElement("tr");
-      tr.className = rowHighlight;
-      tr.innerHTML = `
-        <td class="p-2.5 font-bold whitespace-nowrap">${it.expiryDate}</td>
-        <td class="p-2.5 whitespace-nowrap">${formatDiffBadge(dMonth, dDay, it.status)}</td>
-        <td class="p-2.5">
-          <div class="font-mono text-[11px] text-slate-500">${it.sku || "-"}</div>
-          <div class="font-bold text-slate-900">${it.itemName}</div>
-        </td>
-        <td class="p-2.5 font-extrabold text-indigo-900 whitespace-nowrap">${it.qty} ${it.unit}</td>
-        <td class="p-2.5 whitespace-nowrap">
-          <div class="flex items-center gap-1">
-            <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
-                   onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
-                   placeholder="週均銷"
-                   class="w-16 px-1.5 py-1 text-xs border border-slate-300 rounded bg-white font-bold text-right focus:ring-2 focus:ring-amber-500 outline-none" />
-            <span class="text-[11px] text-slate-500">${it.unit}/週</span>
-          </div>
-        </td>
-        <td class="p-2.5">${renderSellThroughBadge(it, fifoMap)}</td>
-        <td class="p-2.5 space-y-0.5 max-w-[180px]">
-          <div class="font-semibold text-slate-800">${it.status}</div>
-          <div class="text-[11px] text-slate-500 truncate" title="${escapeAttr(it.note || "")}">${it.note || "-"}</div>
-        </td>
-        <td class="p-2.5 space-x-2 whitespace-nowrap">
-          <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700 underline font-bold">＋複製批次</button>
-          <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700 underline font-bold">編輯</button>
-          <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600 underline font-bold">刪除</button>
-        </td>
-      `;
-      tbody.appendChild(tr);
-
-      const card = document.createElement("div");
-      card.className = `p-3.5 space-y-2.5 ${ev.status === "RISK" ? "bg-red-50/50" : "bg-white"}`;
-      card.innerHTML = `
-        <div class="flex items-start justify-between gap-2">
-          <div class="space-y-0.5 min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="text-xs font-bold text-slate-500">${it.expiryDate}</span>
-              ${formatDiffBadge(dMonth, dDay, it.status)}
+      return `
+        <tr class="${rowHighlight}">
+          <td class="p-2.5 font-bold whitespace-nowrap">${it.expiryDate}</td>
+          <td class="p-2.5 whitespace-nowrap">${formatDiffBadge(dMonth, dDay, it.status)}</td>
+          <td class="p-2.5">
+            <div class="font-mono text-[11px] text-slate-500">${it.sku || "-"}</div>
+            <div class="font-bold text-slate-900">${it.itemName}</div>
+          </td>
+          <td class="p-2.5 font-extrabold text-indigo-900 whitespace-nowrap">${it.qty} ${it.unit}</td>
+          <td class="p-2.5 whitespace-nowrap">
+            <div class="flex items-center gap-1">
+              <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
+                     onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
+                     placeholder="週均銷"
+                     class="w-16 px-1.5 py-1 text-xs border border-slate-300 rounded bg-white font-bold text-right focus:ring-2 focus:ring-amber-500 outline-none" />
+              <span class="text-[11px] text-slate-500">${it.unit}/週</span>
             </div>
-            <p class="text-sm font-extrabold text-slate-900 break-words">${it.itemName}</p>
-            <p class="text-[11px] font-mono text-slate-500">貨號：${it.sku || "-"} ｜ 狀態：${it.status}</p>
+          </td>
+          <td class="p-2.5">${renderSellThroughBadge(it, fifoMap)}</td>
+          <td class="p-2.5 space-y-0.5 max-w-[180px]">
+            <div class="font-semibold text-slate-800">${it.status}</div>
+            <div class="text-[11px] text-slate-500 truncate" title="${escapeAttr(it.note || "")}">${it.note || "-"}</div>
+          </td>
+          <td class="p-2.5 space-x-2 whitespace-nowrap">
+            <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700 underline font-bold">＋複製批次</button>
+            <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700 underline font-bold">編輯</button>
+            <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600 underline font-bold">刪除</button>
+          </td>
+        </tr>`;
+    }).join("");
+
+    const mobileHtml = list.map((it, idx) => {
+      const dMonth = getMonthDiff(it.expiryDate);
+      const dDay = getDayDiff(it.expiryDate);
+      const ev = fifoMap.get(it.id) || {};
+      const sharedWs = getEffectiveWeeklySales(it);
+      const rankTag = state.filterMode === "PROMO_AUDIT"
+        ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-white font-extrabold">#${idx + 1}</span>`
+        : "";
+
+      return `
+        <div class="p-3.5 space-y-2.5 ${ev.status === "RISK" ? "bg-red-50/50" : "bg-white"}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="space-y-0.5 min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${rankTag}
+                <span class="text-xs font-bold text-slate-500">${it.expiryDate}</span>
+                ${formatDiffBadge(dMonth, dDay, it.status)}
+              </div>
+              <p class="text-sm font-extrabold text-slate-900 break-words">${it.itemName}</p>
+              <p class="text-[11px] font-mono text-slate-500">貨號：${it.sku || "-"} ｜ 狀態：${it.status}</p>
+            </div>
+            <div class="shrink-0 bg-indigo-900 text-white px-2.5 py-1.5 rounded-lg text-center min-w-[68px]">
+              <div class="text-[10px] text-indigo-200 leading-none">本批數量</div>
+              <div class="text-sm font-extrabold mt-0.5">${it.qty} ${it.unit}</div>
+            </div>
           </div>
-          <div class="shrink-0 bg-indigo-900 text-white px-2.5 py-1.5 rounded-lg text-center min-w-[68px]">
-            <div class="text-[10px] text-indigo-200 leading-none">本批數量</div>
-            <div class="text-sm font-extrabold mt-0.5">${it.qty} ${it.unit}</div>
+
+          <div class="flex items-center justify-between gap-2 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
+            <span class="text-xs font-bold text-amber-950">前4週週均銷（共用）：</span>
+            <div class="flex items-center gap-1">
+              <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
+                     onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
+                     placeholder="輸入"
+                     class="w-20 px-2 py-1 text-xs border border-amber-300 rounded bg-white font-bold text-right" />
+              <span class="text-xs text-slate-600">${it.unit}/週</span>
+            </div>
           </div>
-        </div>
 
-        <div class="flex items-center justify-between gap-2 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
-          <span class="text-xs font-bold text-amber-950">前4週週均銷（共用）：</span>
-          <div class="flex items-center gap-1">
-            <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
-                   onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
-                   placeholder="輸入"
-                   class="w-20 px-2 py-1 text-xs border border-amber-300 rounded bg-white font-bold text-right" />
-            <span class="text-xs text-slate-600">${it.unit}/週</span>
+          <div>${renderSellThroughBadge(it, fifoMap)}</div>
+
+          ${it.note ? `<div class="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">${it.note}</div>` : ""}
+
+          <div class="flex items-center justify-end gap-3 pt-1 text-xs font-bold">
+            <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700">＋複製批次</button>
+            <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700">編輯</button>
+            <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600">刪除</button>
           </div>
-        </div>
+        </div>`;
+    }).join("");
 
-        <div>${renderSellThroughBadge(it, fifoMap)}</div>
-
-        ${it.note ? `<div class="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">${it.note}</div>` : ""}
-
-        <div class="flex items-center justify-end gap-3 pt-1 text-xs font-bold">
-          <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700">＋複製批次</button>
-          <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700">編輯</button>
-          <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600">刪除</button>
-        </div>
-      `;
-      mobileCards.appendChild(card);
-    });
+    tbody.innerHTML = desktopHtml;
+    mobileCards.innerHTML = mobileHtml;
   }
 
   function cloneNextBatch(sourceItem) {
