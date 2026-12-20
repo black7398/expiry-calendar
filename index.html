@@ -59,9 +59,9 @@
     <section id="promoView" class="hidden space-y-4">
       <div class="bg-white rounded-xl shadow-sm border-2 border-amber-300 p-3.5 md:p-4 space-y-2">
         <h2 class="text-base md:text-lg font-extrabold text-amber-950">🏷️ 特價換牌提醒（主管管理）</h2>
-        <p class="text-xs text-slate-600">活動開始前一天、開始當天、結束前一天、結束當天，早上約 8 點 Teams 提醒換價格牌，並列出特價品項與週銷。週銷同貨號自動帶入、不同效期共用一份；上傳上月銷量 Excel（貨號、品項、數字）會自動除以 4。</p>
+        <p class="text-xs text-slate-600">活動開始前一天、開始當天、結束前一天、結束當天，早上約 8 點 Teams 提醒換價格牌，並列出特價品項與週銷。週銷同貨號自動帶入、不同效期共用一份；活動 Excel 可整批匯入品項與期限，臨時活動也可手動一筆一筆新增；上傳上月銷量 Excel（貨號、品項、數字）會自動除以 4。</p>
         <div id="promoList" class="space-y-2"></div>
-        <button type="button" onclick="openPromoForm()" class="w-full min-h-[48px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow">＋ 新增特價活動</button>
+        <button type="button" onclick="openPromoForm()" class="w-full min-h-[48px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow">＋ 手動新增特價活動（臨時活動一筆一筆輸入）</button>
       </div>
 
       <div id="promoFormCard" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 md:p-4 space-y-3">
@@ -98,12 +98,20 @@
             <button type="button" onclick="addPromoItemRow()" class="text-xs bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded font-bold shrink-0">＋ 加品項</button>
           </div>
           <div id="promoItemRows" class="space-y-2"></div>
-          <p class="text-[11px] text-slate-500">填貨號後離開欄位會自動帶品名與週銷；週銷改了會同步同貨號全部效期與商品主檔。</p>
+          <p class="text-[11px] text-slate-500">在貨號或品名欄輸入關鍵字／貨號，會跳出建議清單（商品主檔、效期清單、已匯入活動品項），點一下自動帶入貨號、品名、週銷與單位；週銷改了會同步同貨號全部效期與商品主檔。</p>
         </div>
         <div class="flex gap-2">
           <button type="button" onclick="closePromoForm()" class="flex-1 min-h-[48px] rounded-lg border border-slate-300 font-bold text-slate-600">取消</button>
           <button type="button" onclick="submitPromo()" class="flex-1 min-h-[48px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold">儲存活動</button>
         </div>
+      </div>
+
+
+      <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3.5 md:p-4 space-y-2.5">
+        <h3 class="font-extrabold text-indigo-950">📥 上傳活動 Excel，整批匯入品項與期限</h3>
+        <p class="text-xs text-slate-600">欄位可包含：<b>活動名稱、開始日期、結束日期（或活動期限）、貨號、品項、特價</b>，也可加單位、位置、備註、週銷／月銷量。<b>有沒有標題列都可以</b>；沒有標題列時固定順序為活動名稱、開始、結束、貨號、品項、特價、位置。活動名稱／日期只寫第一列、下面空白也可以，會自動往下帶。<b>Y26 Promotion 檔會自動選「TAS-SFM-生效中」分頁</b>（活動別＋代碼當活動名稱、生效／結束日期、商品貨號／名稱、活動價格只寫第一列會往下帶、原價附在價格後）；日期寫 <b>Always 的常態活動不需換牌、預覽會列為略過</b>，結束早於開始也會略過請確認年份。同一活動重複匯入會合併更新品項，不會刪掉手動新增的臨時活動。上傳後先預覽，確認才匯入；週銷依貨號自動帶入。</p>
+        <input id="promoImportFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewPromoImportFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
+        <div id="promoImportPreview"></div>
       </div>
 
       <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-2.5">
@@ -454,39 +462,64 @@
       return Number(catFound.weeklySales);
     }
 
+    const promoFound = (state.promoItems || []).find(c => getProductKey(c.sku, c.itemName) === key);
+    if (promoFound && promoFound.weeklySales !== "" && promoFound.weeklySales !== null && promoFound.weeklySales !== undefined && !isNaN(Number(promoFound.weeklySales))) {
+      return Number(promoFound.weeklySales);
+    }
+
     return itemOrProd.weeklySales ?? "";
   }
 
+  // PROMO_SUGGEST_POOL_START（純函式，可獨立模擬驗證）
   function getCombinedProductPool() {
     const map = new Map();
-    (state.catalog || []).forEach(c => {
-      const key = getProductKey(c.sku, c.itemName);
-      if (!key) return;
-      if (!map.has(key)) {
-        map.set(key, {
-          sku: c.sku || "",
-          itemName: c.itemName || "",
-          unit: c.unit || "包",
-          weeklySales: getEffectiveWeeklySales(c),
-          source: "主檔"
-        });
-      }
-    });
-    (state.items || []).forEach(it => {
-      const key = getProductKey(it.sku, it.itemName);
-      if (!key || !it.itemName) return;
-      if (!map.has(key)) {
-        map.set(key, {
-          sku: it.sku || "",
-          itemName: it.itemName || "",
-          unit: it.unit || "包",
-          weeklySales: getEffectiveWeeklySales(it),
-          source: "歷史"
-        });
-      }
-    });
-    return Array.from(map.values());
+    const add = (rec, source) => {
+      const key = getProductKey(rec.sku, rec.itemName);
+      if (!key || !String(rec.itemName || "").trim()) return;
+      const entry = {
+        sku: String(rec.sku || "").trim(),
+        itemName: String(rec.itemName || "").trim(),
+        unit: rec.unit || "",
+        weeklySales: getEffectiveWeeklySales(rec),
+        priceText: rec.priceText || "",
+        location: rec.location || "",
+        source
+      };
+      if (!map.has(key)) { map.set(key, entry); return; }
+      const old = map.get(key);
+      if (!old.sku && entry.sku) old.sku = entry.sku;
+      if (!old.unit && entry.unit) old.unit = entry.unit;
+      if ((old.weeklySales === "" || old.weeklySales == null) && entry.weeklySales !== "" && entry.weeklySales != null) old.weeklySales = entry.weeklySales;
+      if (!old.priceText && entry.priceText) old.priceText = entry.priceText;
+      if (!old.location && entry.location) old.location = entry.location;
+    };
+    (state.catalog || []).forEach(c => add(c, "主檔"));
+    (state.items || []).forEach(it => add(it, "效期"));
+    (state.promoItems || []).forEach(it => add(it, "活動"));
+    return Array.from(map.values()).map(p => ({ ...p, unit: p.unit || "包" }));
   }
+  function promoProductSuggestions(query, pool, limit = 10) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored = [];
+    (pool || []).forEach(p => {
+      const sku = String(p.sku || "").toLowerCase();
+      const name = String(p.itemName || "").toLowerCase();
+      const hay = sku + " " + name;
+      if (!tokens.every(t => hay.includes(t))) return;
+      let score = 50;
+      if (sku === q) score = 0;
+      else if (sku.startsWith(q)) score = 1;
+      else if (name.startsWith(q)) score = 2;
+      else if (sku.includes(q)) score = 3;
+      else if (name.includes(q)) score = 4;
+      scored.push({ p, score });
+    });
+    return scored.sort((a, b) => a.score - b.score || String(a.p.sku).localeCompare(String(b.p.sku)) || String(a.p.itemName).localeCompare(String(b.p.itemName)))
+      .slice(0, limit).map(x => x.p);
+  }
+  // PROMO_SUGGEST_POOL_END
 
   function handleQuickSearch(keyword) {
     const box = document.getElementById("quickSearchResults");
@@ -1566,17 +1599,56 @@
     row.className = "promo-item-row bg-white border border-amber-200 rounded-lg p-2 space-y-1.5";
     row.innerHTML = `
       <div class="grid grid-cols-2 gap-1.5">
-        <input type="text" value="${escapeAttr(it.sku||"")}" placeholder="貨號" onblur="autoFillPromoRow(this)" class="pi-sku px-2 py-2 text-xs border border-slate-300 rounded font-mono" />
-        <input type="text" value="${escapeAttr(it.itemName||"")}" placeholder="品名" onblur="autoFillPromoRow(this)" class="pi-name px-2 py-2 text-xs border border-slate-300 rounded" />
-        <input type="text" value="${escapeAttr(it.priceText||"")}" placeholder="特價/價格牌文字（例：特價 99）" class="pi-price px-2 py-2 text-xs border border-slate-300 rounded" />
-        <input type="text" value="${escapeAttr(it.location||"")}" placeholder="位置（例：端架）" class="pi-location px-2 py-2 text-xs border border-slate-300 rounded" />
+        <input type="text" value="${escapeAttr(it.sku||"")}" placeholder="貨號或關鍵字" autocomplete="off" oninput="showPromoSuggestions(this)" onfocus="showPromoSuggestions(this)" onblur="hidePromoSuggestions(this);autoFillPromoRow(this)" class="pi-sku px-3 min-h-[52px] text-base border border-slate-300 rounded font-mono" />
+        <input type="text" value="${escapeAttr(it.itemName||"")}" placeholder="品名或關鍵字" autocomplete="off" oninput="showPromoSuggestions(this)" onfocus="showPromoSuggestions(this)" onblur="hidePromoSuggestions(this);autoFillPromoRow(this)" class="pi-name px-3 min-h-[52px] text-base border border-slate-300 rounded" />
+        <div class="pi-suggest hidden col-span-2 max-h-72 overflow-y-auto rounded-xl border-2 border-amber-400 bg-white shadow-lg divide-y divide-amber-100"></div>
+        <input type="text" value="${escapeAttr(it.priceText||"")}" placeholder="特價/價格牌文字（例：特價 99）" class="pi-price px-3 min-h-[52px] text-base border border-slate-300 rounded" />
+        <input type="text" value="${escapeAttr(it.location||"")}" placeholder="位置（例：端架）" class="pi-location px-3 min-h-[52px] text-base border border-slate-300 rounded" />
         <div class="flex items-center gap-1">
-          <input type="number" min="0" step="0.01" value="${it.weeklySales === "" || it.weeklySales == null ? "" : escapeAttr(it.weeklySales)}" placeholder="週銷（自動帶）" class="pi-weekly flex-1 min-w-0 px-2 py-2 text-xs border border-emerald-300 rounded font-bold text-right" />
-          <input type="text" value="${escapeAttr(it.unit||"包")}" placeholder="單位" class="pi-unit w-12 px-1 py-2 text-xs border border-slate-300 rounded text-center" />
+          <input type="number" min="0" step="0.01" value="${it.weeklySales === "" || it.weeklySales == null ? "" : escapeAttr(it.weeklySales)}" placeholder="週銷（自動帶）" class="pi-weekly flex-1 min-w-0 px-3 min-h-[52px] text-base border border-emerald-300 rounded font-bold text-right" />
+          <input type="text" value="${escapeAttr(it.unit||"包")}" placeholder="單位" class="pi-unit w-14 px-1 min-h-[52px] text-base border border-slate-300 rounded text-center" />
         </div>
-        <button type="button" onclick="this.closest('.promo-item-row').remove()" class="text-xs text-red-600 font-bold border border-red-200 rounded">移除品項</button>
+        <button type="button" onclick="this.closest('.promo-item-row').remove()" class="min-h-[52px] text-sm text-red-600 font-bold border border-red-200 rounded">移除品項</button>
       </div>`;
     wrap.appendChild(row);
+  }
+  function showPromoSuggestions(input) {
+    const row = input.closest(".promo-item-row");
+    const box = row.querySelector(".pi-suggest");
+    const query = input.value.trim();
+    if (!query) { box.classList.add("hidden"); box.innerHTML = ""; row._promoSuggestions = []; return; }
+    const matched = promoProductSuggestions(query, getCombinedProductPool(), 10);
+    row._promoSuggestions = matched;
+    if (!matched.length) {
+      box.innerHTML = '<div class="px-3 py-3 text-sm text-slate-500">找不到相符品項，可直接手動填貨號與品名</div>';
+      box.classList.remove("hidden");
+      return;
+    }
+    box.innerHTML = matched.map((p, i) => `
+      <button type="button" onclick="selectPromoSuggestion(this,${i})" class="w-full min-h-[56px] text-left px-3 py-2.5 active:bg-amber-100 hover:bg-amber-50 flex items-center justify-between gap-2">
+        <span class="min-w-0">
+          <span class="block truncate text-base font-bold text-slate-900">${escapeHtml(p.itemName)}</span>
+          <span class="block truncate text-sm font-mono text-indigo-800">${escapeHtml(p.sku || "無貨號")}</span>
+        </span>
+        <span class="shrink-0 text-xs font-bold px-2 py-1 rounded ${p.source === "主檔" ? "bg-indigo-100 text-indigo-800" : p.source === "活動" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}">${escapeHtml(p.source)}｜${escapeHtml(p.unit || "包")}${p.weeklySales !== "" && p.weeklySales != null ? "｜週銷 " + escapeHtml(p.weeklySales) : "｜週銷未填"}</span>
+      </button>`).join("");
+    box.classList.remove("hidden");
+  }
+  function hidePromoSuggestions(input) {
+    const row = input.closest(".promo-item-row");
+    setTimeout(() => { const box = row.querySelector(".pi-suggest"); if (box) box.classList.add("hidden"); }, 180);
+  }
+  function selectPromoSuggestion(btn, index) {
+    const row = btn.closest(".promo-item-row");
+    const p = (row._promoSuggestions || [])[index];
+    if (!p) return;
+    row.querySelector(".pi-sku").value = p.sku || "";
+    row.querySelector(".pi-name").value = p.itemName || "";
+    row.querySelector(".pi-unit").value = p.unit || "包";
+    row.querySelector(".pi-weekly").value = (p.weeklySales === "" || p.weeklySales == null) ? "" : p.weeklySales;
+    if (p.priceText && !row.querySelector(".pi-price").value.trim()) row.querySelector(".pi-price").value = p.priceText;
+    if (p.location && !row.querySelector(".pi-location").value.trim()) row.querySelector(".pi-location").value = p.location;
+    row.querySelector(".pi-suggest").classList.add("hidden");
   }
   function autoFillPromoRow(input) {
     const row = input.closest(".promo-item-row");
@@ -1653,6 +1725,249 @@
     } catch (e) { alert(e.message); }
     showLoading(false);
   }
+
+  // ===== 活動 Excel 整批匯入（預覽確認才寫入；手動新增保留給臨時活動）=====
+  let promoImportGroups = [];
+  // PROMO_IMPORT_PARSE_START（純解析函式，可獨立模擬驗證）
+  function promoImportDate(value, refYear) {
+    if (value === "" || value === null || value === undefined) return "";
+    if (Object.prototype.toString.call(value) === "[object Date]" && !isNaN(value.getTime()))
+      return value.getFullYear() + "-" + String(value.getMonth()+1).padStart(2,"0") + "-" + String(value.getDate()).padStart(2,"0");
+    if (typeof value === "number" && value > 20000 && value < 80000) { // Excel 日期序號
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+      return d.getUTCFullYear() + "-" + String(d.getUTCMonth()+1).padStart(2,"0") + "-" + String(d.getUTCDate()).padStart(2,"0");
+    }
+    const s = String(value).trim();
+    let m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+    if (m) return m[1] + "-" + String(+m[2]).padStart(2,"0") + "-" + String(+m[3]).padStart(2,"0");
+    m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) return m[1] + "-" + m[2] + "-" + m[3];
+    m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})(?:\D|$)/) || s.match(/^(\d{1,2})月(\d{1,2})日/);
+    if (m) return (refYear || new Date().getFullYear()) + "-" + String(+m[1]).padStart(2,"0") + "-" + String(+m[2]).padStart(2,"0");
+    return "";
+  }
+  function promoImportPeriod(value, refYear) {
+    const s = String(value ?? "").trim();
+    if (!s) return { startDate: "", endDate: "" };
+    const parts = s.split(/\s*(?:~|～|–|—|至)\s*/).filter(Boolean);
+    if (parts.length >= 2) {
+      const startDate = promoImportDate(parts[0], refYear);
+      let endDate = promoImportDate(parts[1], refYear);
+      if (startDate && endDate && endDate < startDate && !/^\d{4}/.test(parts[1].trim()))
+        endDate = (+endDate.slice(0,4)+1) + endDate.slice(4); // 跨年：12/21~1/20
+      return { startDate, endDate };
+    }
+    // 單一日期的「期限」視為結束日
+    return { startDate: "", endDate: promoImportDate(s, refYear) };
+  }
+  function promoImportPrice(value, headerText) {
+    if (value === "" || value === null || value === undefined) return "";
+    if (typeof value === "number") {
+      if (/折/.test(headerText || "") && value > 0 && value < 1) return Math.round(value*100)/10 + "折";
+      return "特價 " + (Math.round(value*100)/100);
+    }
+    const s = String(value).trim();
+    if (!s) return "";
+    if (/^\d+(\.\d+)?$/.test(s)) return "特價 " + s.replace(/\.0+$/, "");
+    return s;
+  }
+  function parsePromoImportRows(matrix, refYear) {
+    const rows = (matrix || []).map((r, i) => ({ r: Array.isArray(r) ? r : [], line: i + 1 }))
+      .filter(x => x.r.some(c => String(c ?? "").trim() !== ""));
+    if (!rows.length) return { groups: [], skipped: [], totalRows: 0 };
+    const aliases = {
+      name: ["活動名稱","活動別","促銷活動","檔期名稱","促銷名稱","檔期","活動"],
+      code: ["Period Discount Code","活動代碼","活動code","Discount Code"],
+      code2: ["Price Change Code","變價代碼","Price Change"],
+      spa: ["SPA"],
+      card: ["宜家卡"],
+      period: ["活動期限","活動期間","檔期期間","期限","期間"],
+      start: ["開始日期","活動開始","起始日期","生效日期","開始日","開始"],
+      end: ["結束日期","活動結束","截止日期","活動到期","結束日","結束"],
+      sku: ["商品貨號","貨號","料號","商品編號","品號","SKU","sku"],
+      item: ["品項名稱","商品名稱","品名","品項","商品"],
+      original: ["原價"],
+      price: ["活動價格","價格牌文字","價格牌","促銷價","特價","售價","價格","折扣"],
+      unit: ["單位"], location: ["陳列位置","位置","陳列"],
+      note: ["備註","說明","描述"],
+      weekly: ["週均銷量","週銷量","週銷"],
+      monthly: ["上月銷量","月銷量","月總量"]
+    };
+    const mapHeader = head => {
+      const cols = {};
+      Object.keys(aliases).forEach(f => {
+        cols[f] = -1;
+        for (const a of aliases[f]) {
+          const i = head.findIndex(h => h === a || h.includes(a));
+          if (i > -1) { cols[f] = i; break; }
+        }
+      });
+      return cols;
+    };
+    let cols = null, startIdx = 0, priceHeader = "";
+    for (let i = 0; i < Math.min(rows.length, 10); i++) {
+      const head = rows[i].r.map(c => String(c ?? "").trim());
+      const c = mapHeader(head);
+      const hits = Object.values(c).filter(v => v > -1).length;
+      if (hits >= 2 && (c.sku > -1 || c.item > -1) && (c.name > -1 || c.start > -1 || c.end > -1 || c.period > -1 || c.price > -1)) {
+        cols = c; startIdx = i + 1;
+        priceHeader = c.price > -1 ? head[c.price] : "";
+        break;
+      }
+    }
+    if (!cols) cols = { name:0, start:1, end:2, period:-1, sku:3, item:4, price:5, location:6, unit:-1, note:-1, weekly:-1, monthly:-1, code:-1, code2:-1, spa:-1, card:-1, original:-1 };
+    const cell = (r, f) => cols[f] > -1 ? r[cols[f]] : "";
+    const text = v => String(v ?? "").replace(/[\u200b\ufeff]/g, "").trim();
+    const groupsByKey = {}, groups = [], skipped = [];
+    // 合併/分組列：活動資訊只寫第一列、下面空白往下帶。
+    // 但新活動列有寫生效/結束日期（含 Always）時，不可沿用上一活動的日期。
+    let carry = { name: "", code: "", spa: "", card: "", startDate: "", endDate: "", always: false, priceRaw: "" };
+    for (let i = startIdx; i < rows.length; i++) {
+      const { r, line } = rows[i];
+      const rowText = r.map(c => text(c)).join(" ");
+      if (/分隔線/.test(rowText)) {
+        skipped.push({ line, reason: "分隔列" });
+        carry = { name: "", code: "", spa: "", card: "", startDate: "", endDate: "", always: false, priceRaw: "" };
+        continue;
+      }
+      const period = promoImportPeriod(cell(r, "period"), refYear);
+      const explicitName = text(cell(r, "name"));
+      const explicitCode = text(cell(r, "code")) || text(cell(r, "code2"));
+      const startCell = cell(r, "start"), endCell = cell(r, "end");
+      const hasStartCell = text(startCell) !== "" || period.startDate !== "";
+      const hasEndCell = text(endCell) !== "" || period.endDate !== "";
+      const alwaysStart = /always/i.test(text(startCell));
+      const alwaysEnd = /always/i.test(text(endCell));
+      let name, code, spa, card, startDate, endDate, always;
+      if (hasStartCell || hasEndCell) {
+        // 新活動列：日期/代碼/價格以本列為準，缺的日期不沿用上一活動
+        name = explicitName || carry.name;
+        code = explicitCode;
+        spa = text(cell(r, "spa")); card = text(cell(r, "card"));
+        startDate = alwaysStart ? "" : (promoImportDate(startCell, refYear) || period.startDate);
+        endDate = alwaysEnd ? "" : (promoImportDate(endCell, refYear) || period.endDate);
+        always = alwaysStart || alwaysEnd;
+        if (startDate && endDate && endDate < startDate && text(endCell) && !/^\d{4}/.test(text(endCell)))
+          endDate = (+endDate.slice(0,4)+1) + endDate.slice(4); // 跨年檔期（無年份時）
+        carry = { name, code, spa, card, startDate, endDate, always,
+          priceRaw: text(cell(r, "price")) === "" ? "" : cell(r, "price") };
+      } else {
+        name = explicitName || carry.name;
+        code = explicitCode || carry.code;
+        spa = text(cell(r, "spa")) || carry.spa;
+        card = text(cell(r, "card")) || carry.card;
+        startDate = carry.startDate; endDate = carry.endDate; always = carry.always;
+        if (explicitName || explicitCode) { carry.name = name; carry.code = code; }
+        if (text(cell(r, "price")) !== "") carry.priceRaw = cell(r, "price");
+      }
+      const sku = text(cell(r, "sku")).replace(/\.0$/, "");
+      const itemName = text(cell(r, "item"));
+      if (!sku && !itemName) { skipped.push({ line, reason: "沒有貨號也沒有品項" }); continue; }
+      if (always) { skipped.push({ line, reason: "常態活動（Always），不需換牌提醒", sku, itemName }); continue; }
+      if (!startDate || !endDate) { skipped.push({ line, reason: "缺開始或結束日期", sku, itemName }); continue; }
+      if (endDate < startDate) { skipped.push({ line, reason: "結束早於開始（請確認年份）", sku, itemName }); continue; }
+      if (!name) name = "特價活動";
+      const displayName = code && !name.includes(code) ? name + " " + code : name;
+      const key = displayName + "|" + startDate + "|" + endDate;
+      if (!groupsByKey[key]) {
+        const noteParts = [];
+        if (spa) noteParts.push(spa);
+        if (/^yes$/i.test(card)) noteParts.push("宜家卡");
+        groupsByKey[key] = { name: displayName, startDate, endDate, note: noteParts.join("｜"), items: [], itemKeys: {} };
+        groups.push(groupsByKey[key]);
+      }
+      const g = groupsByKey[key];
+      const ik = sku ? "SKU:" + sku : "NAME:" + itemName.toLowerCase();
+      const weeklyRaw = text(cell(r, "weekly")), monthlyRaw = text(cell(r, "monthly"));
+      // 活動價格只寫第一列時往下帶；原價逐筆附上
+      let priceText = promoImportPrice(text(cell(r, "price")) === "" ? carry.priceRaw : cell(r, "price"), priceHeader);
+      const original = text(cell(r, "original"));
+      if (priceText && original && !priceText.includes("原價") && priceText !== "特價 " + original) priceText += "（原價 " + original + "）";
+      const item = { sku, itemName, priceText,
+        unit: text(cell(r, "unit")) || "包",
+        location: text(cell(r, "location")), note: text(cell(r, "note")),
+        weeklySales: weeklyRaw === "" || isNaN(Number(weeklyRaw)) ? "" : Number(weeklyRaw),
+        monthlyQty: monthlyRaw === "" || isNaN(Number(monthlyRaw)) ? "" : Number(monthlyRaw) };
+      if (g.itemKeys[ik]) Object.assign(g.itemKeys[ik], item); // 同活動同貨號重複列，後列更新
+      else { g.itemKeys[ik] = item; g.items.push(item); }
+    }
+    groups.forEach(g => delete g.itemKeys);
+    return { groups, skipped, totalRows: rows.length - startIdx };
+  }
+  // PROMO_IMPORT_PARSE_END
+  function promoImportWeeklyPreview(item) {
+    if (item.weeklySales !== "" && item.weeklySales != null) return item.weeklySales;
+    if (item.monthlyQty !== "" && item.monthlyQty != null) return Math.round((item.monthlyQty/4)*100)/100;
+    const key = getProductKey(item.sku, item.itemName);
+    const found = key && getCombinedProductPool().find(x => getProductKey(x.sku, x.itemName) === key);
+    return found ? getEffectiveWeeklySales(found) : "";
+  }
+  async function previewPromoImportFile(input) {
+    const file = input.files && input.files[0];
+    const box = document.getElementById("promoImportPreview");
+    promoImportGroups = [];
+    if (!file) { box.innerHTML = ""; return; }
+    if (typeof XLSX === "undefined") { box.innerHTML = '<p class="text-xs font-bold text-red-700">Excel 讀取元件未載入，請確認網路後重新整理再試。</p>'; return; }
+    let parsed;
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array", cellDates: true });
+      // Y26 Promotion 檔：自動選 TAS-SFM-生效中，不要抓到第一分頁（已停用）
+      const sheetName = wb.SheetNames.includes("TAS-SFM-生效中") ? "TAS-SFM-生效中"
+        : (wb.SheetNames.find(n => /TAS.*生效中/.test(n)) || wb.SheetNames[0]);
+      const ws = wb.Sheets[sheetName];
+      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+      parsed = parsePromoImportRows(matrix);
+      parsed.sheetName = sheetName;
+    } catch (e) {
+      box.innerHTML = '<p class="text-xs font-bold text-red-700">讀不到這個檔案，請確認是 Excel（.xlsx/.xls）或 CSV。</p>';
+      return;
+    }
+    // 活動名稱已存在但 Excel 沒帶日期時，沿用既有活動日期（parse 已略過缺日期列，這裡不補）
+    promoImportGroups = parsed.groups;
+    if (!promoImportGroups.length) {
+      box.innerHTML = '<p class="text-xs font-bold text-red-700">抓不到活動資料：請確認有活動名稱、開始／結束日期、貨號、品項、特價欄位。</p>' +
+        (parsed.skipped.length ? `<p class="text-[11px] text-slate-500">略過 ${parsed.skipped.length} 列（${parsed.skipped.slice(0,5).map(s => "第" + s.line + "列 " + escapeHtml(s.reason)).join("；")}）</p>` : "");
+      return;
+    }
+    const itemCount = promoImportGroups.reduce((n, g) => n + g.items.length, 0);
+    box.innerHTML = `
+      <p class="text-xs font-extrabold text-indigo-900">預覽分頁「${escapeHtml(parsed.sheetName || "")}」${promoImportGroups.length} 個活動、${itemCount} 筆品項，確認後才匯入（週銷依貨號自動帶入）：</p>
+      <div class="max-h-72 overflow-y-auto border border-slate-200 rounded-lg mt-1.5 divide-y divide-slate-200">
+        ${promoImportGroups.map(g => {
+          const exists = state.promotions.some(p => p.name === g.name && p.startDate === g.startDate && p.endDate === g.endDate);
+          return `<div class="px-2.5 py-2">
+            <p class="text-xs font-extrabold text-slate-900">${escapeHtml(g.name)} <span class="font-semibold text-slate-600">${escapeHtml(g.startDate)} ～ ${escapeHtml(g.endDate)}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded ${exists ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${exists ? "已存在，合併更新品項" : "新增活動"}</span></p>
+            ${g.items.map(it => { const ws = promoImportWeeklyPreview(it); return `<div class="flex justify-between gap-2 text-xs py-0.5"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(it.sku||"-")}</span> ${escapeHtml(it.itemName)}${it.priceText ? "｜" + escapeHtml(it.priceText) : ""}${it.location ? "｜" + escapeHtml(it.location) : ""}</span><span class="shrink-0 font-bold text-emerald-800">週銷 ${ws === "" ? "未填" : escapeHtml(ws) + " " + escapeHtml(it.unit||"") + "/週"}</span></div>`; }).join("")}
+          </div>`;
+        }).join("")}
+      </div>
+      ${parsed.skipped.length ? `<p class="text-[11px] text-amber-800 font-semibold">略過 ${parsed.skipped.length} 列：${parsed.skipped.slice(0,8).map(s => "第" + s.line + "列 " + escapeHtml(s.reason)).join("；")}${parsed.skipped.length > 8 ? "…等共 " + parsed.skipped.length + " 列" : ""}</p>` : ""}
+      <div class="flex gap-2 mt-2">
+        <button type="button" onclick="cancelPromoImport()" class="flex-1 min-h-[48px] rounded-lg border border-slate-300 font-bold text-slate-600">取消</button>
+        <button type="button" onclick="importPromotions()" class="flex-[2] min-h-[48px] rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white font-extrabold text-sm shadow">確認匯入 ${promoImportGroups.length} 個活動、${itemCount} 筆品項</button>
+      </div>`;
+  }
+  function cancelPromoImport() {
+    promoImportGroups = [];
+    document.getElementById("promoImportPreview").innerHTML = "";
+    document.getElementById("promoImportFile").value = "";
+  }
+  async function importPromotions() {
+    if (!promoImportGroups.length) return;
+    showLoading(true);
+    try {
+      const data = await postPromoAction({ action: "IMPORT_PROMOTIONS", promotions: promoImportGroups });
+      await loadItemsOnly(); renderAll();
+      document.getElementById("promoImportPreview").innerHTML =
+        `<p class="text-xs font-extrabold text-emerald-800">✅ ${escapeHtml(data.message || "匯入完成")}${data.skipped ? "（略過 " + data.skipped + " 筆）" : ""}。週銷已依貨號自動帶入，手動新增的臨時活動不受影響。</p>`;
+      document.getElementById("promoImportFile").value = "";
+      promoImportGroups = [];
+    } catch (e) { alert(e.message); }
+    showLoading(false);
+  }
+
   function parseMonthlySalesRows(matrix) {
     const rows = (matrix || []).filter(r => Array.isArray(r) && r.some(c => String(c ?? "").trim() !== ""));
     if (!rows.length) return [];
