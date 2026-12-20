@@ -1895,13 +1895,45 @@
     return { groups, skipped, totalRows: rows.length - startIdx };
   }
   // PROMO_IMPORT_PARSE_END
-  function promoImportWeeklyPreview(item) {
+  // 週銷查表只建一次（舊版每筆重建商品池+線性搜尋，2000 筆會卡）
+  // 語意同 getEffectiveWeeklySales：效期批次最後一筆非空 > 主檔第一筆 > 活動品項第一筆
+  function buildWeeklySalesMap() {
+    const map = new Map();
+    const put = (rec, overwrite) => {
+      const key = getProductKey(rec.sku, rec.itemName);
+      const ws = rec.weeklySales;
+      if (!key || ws === "" || ws == null || isNaN(Number(ws))) return;
+      if (overwrite || !map.has(key)) map.set(key, Number(ws));
+    };
+    (state.items || []).forEach(it => put(it, true));
+    (state.catalog || []).forEach(c => put(c, false));
+    (state.promoItems || []).forEach(it => put(it, false));
+    return map;
+  }
+  function promoImportWeeklyPreview(item, weeklyMap) {
     if (item.weeklySales !== "" && item.weeklySales != null) return item.weeklySales;
     if (item.monthlyQty !== "" && item.monthlyQty != null) return Math.round((item.monthlyQty/4)*100)/100;
     const key = getProductKey(item.sku, item.itemName);
-    const found = key && getCombinedProductPool().find(x => getProductKey(x.sku, x.itemName) === key);
-    return found ? getEffectiveWeeklySales(found) : "";
+    return key && weeklyMap.has(key) ? weeklyMap.get(key) : "";
   }
+  // 預覽分批渲染：先畫 200 列，其餘按「顯示更多」逐批 append，不一次塞爆 DOM
+  const PREVIEW_CHUNK = 200;
+  let promoPreviewState = null;   // {entries:[html...], shown}
+  let monthlyPreviewState = null;
+  function renderPreviewChunk(listId, moreBtnId, st) {
+    const list = document.getElementById(listId);
+    const next = st.entries.slice(st.shown, st.shown + PREVIEW_CHUNK);
+    list.insertAdjacentHTML("beforeend", next.join(""));
+    st.shown += next.length;
+    const btn = document.getElementById(moreBtnId);
+    if (btn) {
+      const remain = st.entries.length - st.shown;
+      btn.classList.toggle("hidden", remain <= 0);
+      if (remain > 0) btn.textContent = `顯示更多預覽（還有 ${remain} 列）`;
+    }
+  }
+  function showMorePromoPreview() { if (promoPreviewState) renderPreviewChunk("promoImportPreviewList", "promoImportMoreBtn", promoPreviewState); }
+  function showMoreMonthlyPreview() { if (monthlyPreviewState) renderPreviewChunk("monthlySalesPreviewList", "monthlySalesMoreBtn", monthlyPreviewState); }
   async function previewPromoImportFile(input) {
     const file = input.files && input.files[0];
     const box = document.getElementById("promoImportPreview");
@@ -1931,26 +1963,34 @@
       return;
     }
     const itemCount = promoImportGroups.reduce((n, g) => n + g.items.length, 0);
-    box.innerHTML = `
-      <p class="text-xs font-extrabold text-indigo-900">預覽分頁「${escapeHtml(parsed.sheetName || "")}」${promoImportGroups.length} 個活動、${itemCount} 筆品項，確認後才匯入（週銷依貨號自動帶入）：</p>
-      <div class="max-h-72 overflow-y-auto border border-slate-200 rounded-lg mt-1.5 divide-y divide-slate-200">
-        ${promoImportGroups.map(g => {
-          const exists = state.promotions.some(p => p.name === g.name && p.startDate === g.startDate && p.endDate === g.endDate);
-          return `<div class="px-2.5 py-2">
+    const weeklyMap = buildWeeklySalesMap();
+    const existingKeys = new Set((state.promotions || []).map(p => p.name + "|" + p.startDate + "|" + p.endDate));
+    const entries = [];
+    promoImportGroups.forEach(g => {
+      const exists = existingKeys.has(g.name + "|" + g.startDate + "|" + g.endDate);
+      entries.push(`<div class="px-2.5 pt-2 pb-0.5">
             <p class="text-xs font-extrabold text-slate-900">${escapeHtml(g.name)} <span class="font-semibold text-slate-600">${escapeHtml(g.startDate)} ～ ${escapeHtml(g.endDate)}</span>
             <span class="text-[10px] px-1.5 py-0.5 rounded ${exists ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${exists ? "已存在，合併更新品項" : "新增活動"}</span></p>
-            ${g.items.map(it => { const ws = promoImportWeeklyPreview(it); return `<div class="flex justify-between gap-2 text-xs py-0.5"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(it.sku||"-")}</span> ${escapeHtml(it.itemName)}${it.priceText ? "｜" + escapeHtml(it.priceText) : ""}${it.location ? "｜" + escapeHtml(it.location) : ""}</span><span class="shrink-0 font-bold text-emerald-800">週銷 ${ws === "" ? "未填" : escapeHtml(ws) + " " + escapeHtml(it.unit||"") + "/週"}</span></div>`; }).join("")}
-          </div>`;
-        }).join("")}
-      </div>
+          </div>`);
+      g.items.forEach(it => {
+        const ws = promoImportWeeklyPreview(it, weeklyMap);
+        entries.push(`<div class="flex justify-between gap-2 text-xs py-0.5 px-2.5"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(it.sku||"-")}</span> ${escapeHtml(it.itemName)}${it.priceText ? "｜" + escapeHtml(it.priceText) : ""}${it.location ? "｜" + escapeHtml(it.location) : ""}</span><span class="shrink-0 font-bold text-emerald-800">週銷 ${ws === "" ? "未填" : escapeHtml(ws) + " " + escapeHtml(it.unit||"") + "/週"}</span></div>`);
+      });
+    });
+    promoPreviewState = { entries, shown: 0 };
+    box.innerHTML = `
+      <p class="text-xs font-extrabold text-indigo-900">預覽分頁「${escapeHtml(parsed.sheetName || "")}」${promoImportGroups.length} 個活動、${itemCount} 筆品項，確認後才匯入（週銷依貨號自動帶入）：</p>
+      <div id="promoImportPreviewList" class="max-h-72 overflow-y-auto border border-slate-200 rounded-lg mt-1.5 pb-2"></div>
+      <button type="button" id="promoImportMoreBtn" onclick="showMorePromoPreview()" class="hidden w-full min-h-[44px] mt-1.5 rounded-lg border border-slate-300 font-bold text-slate-600 text-xs"></button>
       ${parsed.skipped.length ? `<p class="text-[11px] text-amber-800 font-semibold">略過 ${parsed.skipped.length} 列：${parsed.skipped.slice(0,8).map(s => "第" + s.line + "列 " + escapeHtml(s.reason)).join("；")}${parsed.skipped.length > 8 ? "…等共 " + parsed.skipped.length + " 列" : ""}</p>` : ""}
       <div class="flex gap-2 mt-2">
         <button type="button" onclick="cancelPromoImport()" class="flex-1 min-h-[48px] rounded-lg border border-slate-300 font-bold text-slate-600">取消</button>
         <button type="button" onclick="importPromotions()" class="flex-[2] min-h-[48px] rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white font-extrabold text-sm shadow">確認匯入 ${promoImportGroups.length} 個活動、${itemCount} 筆品項</button>
       </div>`;
+    renderPreviewChunk("promoImportPreviewList", "promoImportMoreBtn", promoPreviewState);
   }
   function cancelPromoImport() {
-    promoImportGroups = [];
+    promoImportGroups = []; promoPreviewState = null;
     document.getElementById("promoImportPreview").innerHTML = "";
     document.getElementById("promoImportFile").value = "";
   }
@@ -2014,12 +2054,13 @@
       box.innerHTML = '<p class="text-xs font-bold text-red-700">抓不到資料：請確認欄位是「貨號、品項、數字」三欄。</p>';
       return;
     }
+    monthlyPreviewState = { shown: 0, entries: monthlySalesRows.map(r => `<div class="flex justify-between gap-2 px-2.5 py-1.5 text-xs border-b border-slate-100"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(r.sku||"-")}</span> ${escapeHtml(r.itemName)}</span><span class="shrink-0 font-semibold">月銷 ${r.monthlyQty} → <b class="text-emerald-800">週銷 ${r.weeklySales}</b></span></div>`) };
     box.innerHTML = `
       <p class="text-xs font-extrabold text-emerald-900">預覽 ${monthlySalesRows.length} 筆（週銷 = 上月總量 ÷ 4），確認後才寫入：</p>
-      <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 mt-1.5">
-        ${monthlySalesRows.map(r => `<div class="flex justify-between gap-2 px-2.5 py-1.5 text-xs"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(r.sku||"-")}</span> ${escapeHtml(r.itemName)}</span><span class="shrink-0 font-semibold">月銷 ${r.monthlyQty} → <b class="text-emerald-800">週銷 ${r.weeklySales}</b></span></div>`).join("")}
-      </div>
+      <div id="monthlySalesPreviewList" class="max-h-56 overflow-y-auto border border-slate-200 rounded-lg mt-1.5"></div>
+      <button type="button" id="monthlySalesMoreBtn" onclick="showMoreMonthlyPreview()" class="hidden w-full min-h-[44px] mt-1.5 rounded-lg border border-slate-300 font-bold text-slate-600 text-xs"></button>
       <button type="button" onclick="importMonthlySales()" class="w-full min-h-[48px] mt-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold text-sm shadow">確認匯入 ${monthlySalesRows.length} 筆週銷</button>`;
+    renderPreviewChunk("monthlySalesPreviewList", "monthlySalesMoreBtn", monthlyPreviewState);
   }
   async function importMonthlySales() {
     if (!monthlySalesRows.length) return;
