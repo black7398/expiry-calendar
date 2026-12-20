@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>商品效期月曆管理系統</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
   </style>
@@ -48,6 +49,71 @@
   </main>
 
   <main id="appView" class="hidden max-w-6xl mx-auto px-3 md:px-4 mt-4 md:mt-5 space-y-4 md:space-y-5">
+    <!-- 主頁切換：效期月曆（主頁）／特價換牌提醒（主管管理） -->
+    <div id="mainViewNav" class="flex gap-2">
+      <button type="button" id="navCalendarBtn" onclick="showMainView('calendar')" class="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-indigo-900 text-white shadow">📅 效期月曆</button>
+      <button type="button" id="navPromoBtn" onclick="showMainView('promo')" class="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-white text-indigo-900 border-2 border-indigo-900">🏷️ 特價換牌提醒（主管）</button>
+    </div>
+
+    <!-- 特價換牌提醒管理（主管 PIN 登入後才進得來，員工不要動） -->
+    <section id="promoView" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border-2 border-amber-300 p-3.5 md:p-4 space-y-2">
+        <h2 class="text-base md:text-lg font-extrabold text-amber-950">🏷️ 特價換牌提醒（主管管理）</h2>
+        <p class="text-xs text-slate-600">活動開始前一天、開始當天、結束前一天、結束當天，早上約 8 點 Teams 提醒換價格牌，並列出特價品項與週銷。週銷同貨號自動帶入、不同效期共用一份；上傳上月銷量 Excel（貨號、品項、數字）會自動除以 4。</p>
+        <div id="promoList" class="space-y-2"></div>
+        <button type="button" onclick="openPromoForm()" class="w-full min-h-[48px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow">＋ 新增特價活動</button>
+      </div>
+
+      <div id="promoFormCard" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 md:p-4 space-y-3">
+        <h3 id="promoFormTitle" class="font-extrabold text-slate-800">新增特價活動</h3>
+        <input type="hidden" id="promoEditId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-sm font-bold text-slate-700 mb-1">活動名稱 *</label>
+            <input id="promoName" type="text" placeholder="例：聖誕節特價 / 1月跨月特價" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg font-semibold" />
+          </div>
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">開始日期 *</label>
+            <input id="promoStart" type="date" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg font-semibold" />
+          </div>
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">結束日期 *</label>
+            <input id="promoEnd" type="date" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg font-semibold" />
+          </div>
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">狀態</label>
+            <select id="promoStatus" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white font-semibold">
+              <option value="啟用">啟用（會發 Teams 提醒）</option>
+              <option value="停用">停用（不提醒）</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1">備註</label>
+            <input id="promoNote" type="text" placeholder="例：端架陳列" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+        <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2">
+          <div class="flex justify-between items-center gap-2">
+            <span class="text-sm font-extrabold text-amber-950">特價品項（週銷同貨號自動帶入）</span>
+            <button type="button" onclick="addPromoItemRow()" class="text-xs bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 rounded font-bold shrink-0">＋ 加品項</button>
+          </div>
+          <div id="promoItemRows" class="space-y-2"></div>
+          <p class="text-[11px] text-slate-500">填貨號後離開欄位會自動帶品名與週銷；週銷改了會同步同貨號全部效期與商品主檔。</p>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="closePromoForm()" class="flex-1 min-h-[48px] rounded-lg border border-slate-300 font-bold text-slate-600">取消</button>
+          <button type="button" onclick="submitPromo()" class="flex-1 min-h-[48px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold">儲存活動</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-2.5">
+        <h3 class="font-extrabold text-emerald-950">📥 上傳上月銷量 Excel，自動算週銷（÷4）</h3>
+        <p class="text-xs text-slate-600">Excel 只要三欄：<b>貨號、品項、數字</b>（上個月總銷量），有沒有標題列都可以。上傳後先預覽，確認才寫入；同貨號不同效期共用同一週銷，不用重複輸入。</p>
+        <input id="monthlySalesFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewMonthlySalesFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
+        <div id="monthlySalesPreview"></div>
+      </div>
+    </section>
+
 
     <!-- 每月 10 號前促銷申請決策橫幅 -->
     <div id="promoDecisionBanner" class="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-400 rounded-xl p-3.5 md:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -279,6 +345,8 @@
     searchQuery: "",
     items: [],
     catalog: [],
+    promotions: [],
+    promoItems: [],
     pendingQueue: [],
     isFlushing: false,
     isLoggedIn: false
@@ -289,6 +357,8 @@
       localStorage.setItem(CACHE_KEY, JSON.stringify({
         items: state.items,
         catalog: state.catalog,
+        promotions: state.promotions,
+        promoItems: state.promoItems,
         savedAt: Date.now()
       }));
     } catch (e) {}
@@ -302,6 +372,8 @@
       if (!parsed || !Array.isArray(parsed.items)) return false;
       state.items = parsed.items || [];
       state.catalog = parsed.catalog || [];
+      state.promotions = parsed.promotions || [];
+      state.promoItems = parsed.promoItems || [];
       return true;
     } catch (e) {
       return false;
@@ -696,6 +768,8 @@
     if (state.pendingQueue.length === 0 && !state.isFlushing) {
       state.items = data.items || [];
       state.catalog = data.catalog || [];
+      state.promotions = data.promotions || [];
+      state.promoItems = data.promoItems || [];
       saveCache();
     }
   }
@@ -846,6 +920,7 @@
     renderStats(fifoMap);
     renderCalendar(fifoMap);
     renderTable(fifoMap);
+    renderPromoList();
   }
 
   function renderPromoBanner() {
@@ -1430,6 +1505,219 @@
 
   function showLoading(show) {
     document.getElementById("loadingOverlay").classList.toggle("hidden", !show);
+  }
+
+
+  // ===== 特價換牌提醒（主管管理）=====
+  let monthlySalesRows = [];
+  function showMainView(view) {
+    const promo = view === "promo";
+    document.querySelectorAll("#appView > *").forEach(el => {
+      if (el.id === "mainViewNav") return;
+      if (el.id === "promoView") el.classList.toggle("hidden", !promo);
+      else el.classList.toggle("hidden", promo);
+    });
+    document.getElementById("navCalendarBtn").className = "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-white text-indigo-900 border-2 border-indigo-900" : "bg-indigo-900 text-white");
+    document.getElementById("navPromoBtn").className = "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-amber-600 text-white" : "bg-white text-indigo-900 border-2 border-indigo-900");
+    if (promo) renderPromoList();
+  }
+  function promoReminderDates(p) {
+    const shift = (d, n) => { const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() + n);
+      return t.getFullYear() + "-" + String(t.getMonth()+1).padStart(2,"0") + "-" + String(t.getDate()).padStart(2,"0"); };
+    return [
+      { date: shift(p.startDate,-1), label: "開始前一天" },
+      { date: p.startDate, label: "開始當天" },
+      { date: shift(p.endDate,-1), label: "結束前一天" },
+      { date: p.endDate, label: "結束當天" }
+    ];
+  }
+  function renderPromoList() {
+    const box = document.getElementById("promoList");
+    if (!box) return;
+    if (!state.promotions.length) {
+      box.innerHTML = '<p class="text-xs text-slate-400 py-2">尚無特價活動，按下方新增（例：聖誕節 12/1～12/25、每月跨月特價）。</p>';
+      return;
+    }
+    box.innerHTML = state.promotions.map(p => {
+      const items = state.promoItems.filter(i => i.promoId === p.id);
+      const reminders = promoReminderDates(p).map(r => r.date.slice(5) + " " + r.label).join("、");
+      const itemLines = items.length ? items.map(i =>
+        `<div class="flex justify-between gap-2 text-xs py-0.5"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(i.sku||"-")}</span> ${escapeHtml(i.itemName)}${i.priceText ? "｜" + escapeHtml(i.priceText) : ""}${i.location ? "｜" + escapeHtml(i.location) : ""}</span><span class="shrink-0 font-bold text-emerald-800">週銷 ${i.weeklySales === "" || i.weeklySales == null ? "未填" : escapeHtml(i.weeklySales) + " " + escapeHtml(i.unit||"") + "/週"}</span></div>`
+      ).join("") : '<p class="text-[11px] text-slate-400">尚未登錄品項</p>';
+      return `<div class="border ${p.status === "停用" ? "border-slate-200 opacity-60" : "border-amber-300"} rounded-xl p-3 space-y-1.5 bg-amber-50/40">
+        <div class="flex justify-between items-start gap-2">
+          <div class="min-w-0">
+            <p class="font-extrabold text-slate-900 truncate">${escapeHtml(p.name)} <span class="text-[10px] px-1.5 py-0.5 rounded ${p.status === "停用" ? "bg-slate-200 text-slate-600" : "bg-emerald-100 text-emerald-800"}">${escapeHtml(p.status||"啟用")}</span></p>
+            <p class="text-xs text-slate-600">${escapeHtml(p.startDate)} ～ ${escapeHtml(p.endDate)}${p.note ? "｜" + escapeHtml(p.note) : ""}</p>
+            <p class="text-[11px] text-amber-800 font-semibold">Teams 提醒：${reminders}</p>
+          </div>
+          <div class="flex gap-2 shrink-0 text-xs font-bold">
+            <button type="button" onclick="openPromoForm('${p.id}')" class="text-indigo-700 underline">編輯</button>
+            <button type="button" onclick="deletePromo('${p.id}')" class="text-red-600 underline">刪除</button>
+          </div>
+        </div>
+        <div class="border-t border-amber-200/70 pt-1">${itemLines}</div>
+      </div>`;
+    }).join("");
+  }
+  function addPromoItemRow(it = {}) {
+    const wrap = document.getElementById("promoItemRows");
+    const row = document.createElement("div");
+    row.className = "promo-item-row bg-white border border-amber-200 rounded-lg p-2 space-y-1.5";
+    row.innerHTML = `
+      <div class="grid grid-cols-2 gap-1.5">
+        <input type="text" value="${escapeAttr(it.sku||"")}" placeholder="貨號" onblur="autoFillPromoRow(this)" class="pi-sku px-2 py-2 text-xs border border-slate-300 rounded font-mono" />
+        <input type="text" value="${escapeAttr(it.itemName||"")}" placeholder="品名" onblur="autoFillPromoRow(this)" class="pi-name px-2 py-2 text-xs border border-slate-300 rounded" />
+        <input type="text" value="${escapeAttr(it.priceText||"")}" placeholder="特價/價格牌文字（例：特價 99）" class="pi-price px-2 py-2 text-xs border border-slate-300 rounded" />
+        <input type="text" value="${escapeAttr(it.location||"")}" placeholder="位置（例：端架）" class="pi-location px-2 py-2 text-xs border border-slate-300 rounded" />
+        <div class="flex items-center gap-1">
+          <input type="number" min="0" step="0.01" value="${it.weeklySales === "" || it.weeklySales == null ? "" : escapeAttr(it.weeklySales)}" placeholder="週銷（自動帶）" class="pi-weekly flex-1 min-w-0 px-2 py-2 text-xs border border-emerald-300 rounded font-bold text-right" />
+          <input type="text" value="${escapeAttr(it.unit||"包")}" placeholder="單位" class="pi-unit w-12 px-1 py-2 text-xs border border-slate-300 rounded text-center" />
+        </div>
+        <button type="button" onclick="this.closest('.promo-item-row').remove()" class="text-xs text-red-600 font-bold border border-red-200 rounded">移除品項</button>
+      </div>`;
+    wrap.appendChild(row);
+  }
+  function autoFillPromoRow(input) {
+    const row = input.closest(".promo-item-row");
+    const sku = row.querySelector(".pi-sku").value.trim();
+    const name = row.querySelector(".pi-name").value.trim();
+    const key = getProductKey(sku, name);
+    if (!key) return;
+    const found = getCombinedProductPool().find(x => getProductKey(x.sku, x.itemName) === key);
+    if (!found) return;
+    if (!name && found.itemName) row.querySelector(".pi-name").value = found.itemName;
+    if (!sku && found.sku) row.querySelector(".pi-sku").value = found.sku;
+    if (found.unit) row.querySelector(".pi-unit").value = found.unit;
+    const ws = getEffectiveWeeklySales(found);
+    if (ws !== "" && row.querySelector(".pi-weekly").value === "") row.querySelector(".pi-weekly").value = ws;
+  }
+  function openPromoForm(id = "") {
+    const p = state.promotions.find(x => x.id === id);
+    document.getElementById("promoFormTitle").textContent = p ? "編輯特價活動" : "新增特價活動";
+    document.getElementById("promoEditId").value = p ? p.id : "";
+    document.getElementById("promoName").value = p ? p.name : "";
+    document.getElementById("promoStart").value = p ? p.startDate : "";
+    document.getElementById("promoEnd").value = p ? p.endDate : "";
+    document.getElementById("promoStatus").value = p ? (p.status || "啟用") : "啟用";
+    document.getElementById("promoNote").value = p ? (p.note || "") : "";
+    const wrap = document.getElementById("promoItemRows");
+    wrap.innerHTML = "";
+    const items = p ? state.promoItems.filter(i => i.promoId === p.id) : [];
+    if (items.length) items.forEach(addPromoItemRow); else { addPromoItemRow(); addPromoItemRow(); }
+    document.getElementById("promoFormCard").classList.remove("hidden");
+    document.getElementById("promoFormCard").scrollIntoView({ behavior: "smooth" });
+  }
+  function closePromoForm() { document.getElementById("promoFormCard").classList.add("hidden"); }
+  async function postPromoAction(payload) {
+    const res = await fetch(GAS_URL, { method: "POST", body: JSON.stringify({ ...payload, pin: state.pin, staff: state.staff }) });
+    const data = await res.json();
+    if (data.status !== "ok") throw new Error(data.message || "儲存失敗");
+    return data;
+  }
+  async function submitPromo() {
+    const name = document.getElementById("promoName").value.trim();
+    const startDate = document.getElementById("promoStart").value;
+    const endDate = document.getElementById("promoEnd").value;
+    if (!name || !startDate || !endDate) return alert("請填活動名稱、開始與結束日期");
+    if (endDate < startDate) return alert("結束日期不可早於開始日期");
+    const items = [];
+    document.querySelectorAll("#promoItemRows .promo-item-row").forEach(row => {
+      const sku = row.querySelector(".pi-sku").value.trim();
+      const itemName = row.querySelector(".pi-name").value.trim();
+      if (!sku && !itemName) return;
+      items.push({ sku, itemName,
+        priceText: row.querySelector(".pi-price").value.trim(),
+        location: row.querySelector(".pi-location").value.trim(),
+        unit: row.querySelector(".pi-unit").value.trim() || "包",
+        weeklySales: row.querySelector(".pi-weekly").value === "" ? "" : Number(row.querySelector(".pi-weekly").value) });
+    });
+    showLoading(true);
+    try {
+      const data = await postPromoAction({ action: "SAVE_PROMOTION",
+        id: document.getElementById("promoEditId").value || undefined,
+        name, startDate, endDate,
+        status: document.getElementById("promoStatus").value,
+        note: document.getElementById("promoNote").value.trim(), items });
+      await loadItemsOnly(); renderAll(); closePromoForm();
+      alert(data.message || "活動已儲存");
+    } catch (e) { alert(e.message); }
+    showLoading(false);
+  }
+  async function deletePromo(id) {
+    const p = state.promotions.find(x => x.id === id);
+    if (!confirm(`確定刪除活動「${p ? p.name : id}」與其品項？`)) return;
+    showLoading(true);
+    try { await postPromoAction({ action: "DELETE_PROMOTION", id });
+      await loadItemsOnly(); renderAll();
+    } catch (e) { alert(e.message); }
+    showLoading(false);
+  }
+  function parseMonthlySalesRows(matrix) {
+    const rows = (matrix || []).filter(r => Array.isArray(r) && r.some(c => String(c ?? "").trim() !== ""));
+    if (!rows.length) return [];
+    const head = rows[0].map(c => String(c ?? "").trim());
+    const findCol = keys => head.findIndex(h => keys.some(k => h.includes(k)));
+    let skuCol = findCol(["貨號", "料號", "SKU", "sku"]);
+    let nameCol = findCol(["品項", "品名", "名稱", "商品"]);
+    let qtyCol = findCol(["月銷", "總量", "數量", "銷量", "數字", "件數"]);
+    let start = 0;
+    if (skuCol > -1 || nameCol > -1 || qtyCol > -1) {
+      start = 1;
+      if (skuCol < 0) skuCol = 0;
+      if (nameCol < 0) nameCol = skuCol === 1 ? 0 : 1;
+      if (qtyCol < 0) qtyCol = [0,1,2].find(i => i !== skuCol && i !== nameCol);
+    } else { skuCol = 0; nameCol = 1; qtyCol = 2; }
+    const out = [];
+    for (let i = start; i < rows.length; i++) {
+      const r = rows[i];
+      const sku = String(r[skuCol] ?? "").trim().replace(/\.0$/, "");
+      const itemName = String(r[nameCol] ?? "").trim();
+      const monthlyQty = Number(String(r[qtyCol] ?? "").replace(/,/g, "").trim());
+      if ((!sku && !itemName) || isNaN(monthlyQty)) continue;
+      out.push({ sku, itemName, monthlyQty, weeklySales: Math.round((monthlyQty / 4) * 100) / 100 });
+    }
+    return out;
+  }
+  async function previewMonthlySalesFile(input) {
+    const file = input.files && input.files[0];
+    const box = document.getElementById("monthlySalesPreview");
+    monthlySalesRows = [];
+    if (!file) { box.innerHTML = ""; return; }
+    if (typeof XLSX === "undefined") { box.innerHTML = '<p class="text-xs font-bold text-red-700">Excel 讀取元件未載入，請確認網路後重新整理再試。</p>'; return; }
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+      monthlySalesRows = parseMonthlySalesRows(matrix);
+    } catch (e) {
+      box.innerHTML = '<p class="text-xs font-bold text-red-700">讀不到這個檔案，請確認是 Excel（.xlsx/.xls）或 CSV。</p>';
+      return;
+    }
+    if (!monthlySalesRows.length) {
+      box.innerHTML = '<p class="text-xs font-bold text-red-700">抓不到資料：請確認欄位是「貨號、品項、數字」三欄。</p>';
+      return;
+    }
+    box.innerHTML = `
+      <p class="text-xs font-extrabold text-emerald-900">預覽 ${monthlySalesRows.length} 筆（週銷 = 上月總量 ÷ 4），確認後才寫入：</p>
+      <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 mt-1.5">
+        ${monthlySalesRows.map(r => `<div class="flex justify-between gap-2 px-2.5 py-1.5 text-xs"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(r.sku||"-")}</span> ${escapeHtml(r.itemName)}</span><span class="shrink-0 font-semibold">月銷 ${r.monthlyQty} → <b class="text-emerald-800">週銷 ${r.weeklySales}</b></span></div>`).join("")}
+      </div>
+      <button type="button" onclick="importMonthlySales()" class="w-full min-h-[48px] mt-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold text-sm shadow">確認匯入 ${monthlySalesRows.length} 筆週銷</button>`;
+  }
+  async function importMonthlySales() {
+    if (!monthlySalesRows.length) return;
+    showLoading(true);
+    try {
+      const data = await postPromoAction({ action: "IMPORT_MONTHLY_SALES", rows: monthlySalesRows });
+      await loadItemsOnly(); renderAll();
+      document.getElementById("monthlySalesPreview").innerHTML =
+        `<p class="text-xs font-extrabold text-emerald-800">✅ ${escapeHtml(data.message || "匯入完成")}${data.skipped ? "（略過 " + data.skipped + " 筆格式不符）" : ""}。同貨號不同效期已共用同一週銷。</p>`;
+      document.getElementById("monthlySalesFile").value = "";
+      monthlySalesRows = [];
+    } catch (e) { alert(e.message); }
+    showLoading(false);
   }
 
   loadCache();
