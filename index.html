@@ -2013,9 +2013,9 @@
     if (!rows.length) return [];
     const head = rows[0].map(c => String(c ?? "").trim());
     const findCol = keys => head.findIndex(h => keys.some(k => h.includes(k)));
-    let skuCol = findCol(["貨號", "料號", "SKU", "sku"]);
-    let nameCol = findCol(["品項", "品名", "名稱", "商品"]);
-    let qtyCol = findCol(["月銷", "總量", "數量", "銷量", "數字", "件數"]);
+    let skuCol = findCol(["貨號", "料號", "SKU", "sku", "Item No", "No.", "No"]);
+    let nameCol = findCol(["品項", "品名", "名稱", "商品", "Description"]);
+    let qtyCol = findCol(["月銷", "總量", "數量", "銷量", "數字", "件數", "Qty", "Quantity"]);
     let start = 0;
     if (skuCol > -1 || nameCol > -1 || qtyCol > -1) {
       start = 1;
@@ -2030,7 +2030,7 @@
       const itemName = String(r[nameCol] ?? "").trim();
       const monthlyQty = Number(String(r[qtyCol] ?? "").replace(/,/g, "").trim());
       if ((!sku && !itemName) || isNaN(monthlyQty)) continue;
-      out.push({ sku, itemName, monthlyQty, weeklySales: Math.round((monthlyQty / 4) * 100) / 100 });
+      out.push({ sku, itemName, monthlyQty, weeklySales: Math.max(0, Math.round((monthlyQty / 4) * 100) / 100) });
     }
     return out;
   }
@@ -2056,7 +2056,7 @@
     }
     monthlyPreviewState = { shown: 0, entries: monthlySalesRows.map(r => `<div class="flex justify-between gap-2 px-2.5 py-1.5 text-xs border-b border-slate-100"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(r.sku||"-")}</span> ${escapeHtml(r.itemName)}</span><span class="shrink-0 font-semibold">月銷 ${r.monthlyQty} → <b class="text-emerald-800">週銷 ${r.weeklySales}</b></span></div>`) };
     box.innerHTML = `
-      <p class="text-xs font-extrabold text-emerald-900">預覽 ${monthlySalesRows.length} 筆（週銷 = 上月總量 ÷ 4），確認後才寫入：</p>
+      <p class="text-xs font-extrabold text-emerald-900">預覽 ${monthlySalesRows.length} 筆（週銷 = 上月總量 ÷ 4，負數以 0 計），確認後才寫入${monthlySalesRows.length > 800 ? "，會自動分批上傳（每批 800 筆）" : ""}：</p>
       <div id="monthlySalesPreviewList" class="max-h-56 overflow-y-auto border border-slate-200 rounded-lg mt-1.5"></div>
       <button type="button" id="monthlySalesMoreBtn" onclick="showMoreMonthlyPreview()" class="hidden w-full min-h-[44px] mt-1.5 rounded-lg border border-slate-300 font-bold text-slate-600 text-xs"></button>
       <button type="button" onclick="importMonthlySales()" class="w-full min-h-[48px] mt-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold text-sm shadow">確認匯入 ${monthlySalesRows.length} 筆週銷</button>`;
@@ -2064,16 +2064,24 @@
   }
   async function importMonthlySales() {
     if (!monthlySalesRows.length) return;
-    showLoading(true);
+    const box = document.getElementById("monthlySalesPreview");
+    const rows = monthlySalesRows, CHUNK = 800;
+    const batches = Math.ceil(rows.length / CHUNK);
+    let imported = 0, skipped = 0, clamped = 0;
     try {
-      const data = await postPromoAction({ action: "IMPORT_MONTHLY_SALES", rows: monthlySalesRows });
+      for (let b = 0; b < batches; b++) {
+        box.innerHTML = `<p class="text-xs font-extrabold text-emerald-900">匯入中…第 ${b + 1}／${batches} 批（已完成 ${imported} 筆），請不要關閉頁面。</p>`;
+        const data = await postPromoAction({ action: "IMPORT_MONTHLY_SALES", rows: rows.slice(b * CHUNK, (b + 1) * CHUNK) });
+        imported += data.imported || 0; skipped += data.skipped || 0; clamped += data.clamped || 0;
+      }
       await loadItemsOnly(); renderAll();
-      document.getElementById("monthlySalesPreview").innerHTML =
-        `<p class="text-xs font-extrabold text-emerald-800">✅ ${escapeHtml(data.message || "匯入完成")}${data.skipped ? "（略過 " + data.skipped + " 筆格式不符）" : ""}。同貨號不同效期已共用同一週銷。</p>`;
+      box.innerHTML =
+        `<p class="text-xs font-extrabold text-emerald-800">✅ 已匯入 ${imported} 筆，週銷=月銷量÷4${clamped ? "（負銷量 " + clamped + " 筆以週銷 0 計）" : ""}${skipped ? "（略過 " + skipped + " 筆格式不符）" : ""}。同貨號不同效期已共用同一週銷。</p>`;
       document.getElementById("monthlySalesFile").value = "";
       monthlySalesRows = [];
-    } catch (e) { alert(e.message); }
-    showLoading(false);
+    } catch (e) {
+      box.innerHTML = `<p class="text-xs font-extrabold text-red-700">匯入中斷（已完成 ${imported} 筆）：${escapeHtml(e.message)}。重新上傳同一個檔案即可，已匯入的會覆蓋同貨號週銷、不會重複新增。</p>`;
+    }
   }
 
   loadCache();
