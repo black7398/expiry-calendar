@@ -59,7 +59,7 @@
     <section id="promoView" class="hidden space-y-4">
       <div class="bg-white rounded-xl shadow-sm border-2 border-amber-300 p-3.5 md:p-4 space-y-2">
         <h2 class="text-base md:text-lg font-extrabold text-amber-950">🏷️ 特價換牌提醒（主管管理）</h2>
-        <p class="text-xs text-slate-600">活動開始前一天、開始當天、結束前一天、結束當天，早上約 8 點 Teams 提醒換價格牌，並列出特價品項與週銷。週銷同貨號自動帶入、不同效期共用一份；活動 Excel 可整批匯入品項與期限，臨時活動也可手動一筆一筆新增；上傳上月銷量 Excel（貨號、品項、數字）會自動除以 4。</p>
+        <p class="text-sm text-slate-600">活動開始／結束前一天與當天，早上約 8 點 Teams 提醒換牌。</p>
         <div id="promoList" class="space-y-2"></div>
         <button type="button" onclick="openPromoForm()" class="w-full min-h-[48px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow">＋ 手動新增特價活動（臨時活動一筆一筆輸入）</button>
       </div>
@@ -109,14 +109,14 @@
 
       <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3.5 md:p-4 space-y-2.5">
         <h3 class="font-extrabold text-indigo-950">📥 上傳活動 Excel，整批匯入品項與期限</h3>
-        <p class="text-xs text-slate-600">欄位可包含：<b>活動名稱、開始日期、結束日期（或活動期限）、貨號、品項、特價</b>，也可加單位、位置、備註、週銷／月銷量。<b>有沒有標題列都可以</b>；沒有標題列時固定順序為活動名稱、開始、結束、貨號、品項、特價、位置。活動名稱／日期只寫第一列、下面空白也可以，會自動往下帶。<b>Y26 Promotion 檔會自動選「TAS-SFM-生效中」分頁</b>（活動別＋代碼當活動名稱、生效／結束日期、商品貨號／名稱、活動價格只寫第一列會往下帶、原價附在價格後）；日期寫 <b>Always 的常態活動不需換牌、預覽會列為略過</b>，結束早於開始也會略過請確認年份。同一活動重複匯入會合併更新品項，不會刪掉手動新增的臨時活動。上傳後先預覽，確認才匯入；週銷依貨號自動帶入。</p>
+        <p class="text-sm text-slate-600">上傳後先預覽，確認才匯入。Always 常態活動會略過不提醒。</p>
         <input id="promoImportFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewPromoImportFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
         <div id="promoImportPreview"></div>
       </div>
 
       <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-2.5">
         <h3 class="font-extrabold text-emerald-950">📥 上傳上月銷量 Excel，自動算週銷（÷4）</h3>
-        <p class="text-xs text-slate-600">Excel 只要三欄：<b>貨號、品項、數字</b>（上個月總銷量），有沒有標題列都可以。上傳後先預覽，確認才寫入；同貨號不同效期共用同一週銷，不用重複輸入。</p>
+        <p class="text-sm text-slate-600">三欄：貨號、品項、上月總銷量。先預覽，確認才寫入。</p>
         <input id="monthlySalesFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewMonthlySalesFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
         <div id="monthlySalesPreview"></div>
       </div>
@@ -1575,14 +1575,14 @@
       const items = state.promoItems.filter(i => i.promoId === p.id);
       const reminders = promoReminderDates(p).map(r => r.date.slice(5) + " " + r.label).join("、");
       const itemLines = items.length ? items.map(i =>
-        `<div class="flex justify-between gap-2 text-xs py-0.5"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(i.sku||"-")}</span> ${escapeHtml(i.itemName)}${i.priceText ? "｜" + escapeHtml(i.priceText) : ""}${i.location ? "｜" + escapeHtml(i.location) : ""}</span><span class="shrink-0 font-bold text-emerald-800">週銷 ${i.weeklySales === "" || i.weeklySales == null ? "未填" : escapeHtml(i.weeklySales) + " " + escapeHtml(i.unit||"") + "/週"}</span></div>`
-      ).join("") : '<p class="text-[11px] text-slate-400">尚未登錄品項</p>';
+        `<div class="py-1.5 border-b border-amber-100 last:border-0"><p class="text-sm leading-snug break-words"><span class="font-mono text-slate-500">${escapeHtml(i.sku||"-")}</span> <span class="font-semibold text-slate-900">${escapeHtml(i.itemName)}</span></p><p class="text-sm mt-0.5 flex flex-wrap gap-x-3">${i.priceText ? `<span class="text-amber-800 font-semibold">${escapeHtml(i.priceText)}</span>` : ""}${i.location ? `<span class="text-slate-600">${escapeHtml(i.location)}</span>` : ""}<span class="font-bold text-emerald-800">週銷 ${i.weeklySales === "" || i.weeklySales == null ? "未填" : escapeHtml(i.weeklySales) + " " + escapeHtml(i.unit||"") + "/週"}</span></p></div>`
+      ).join("") : '<p class="text-sm text-slate-400">尚未登錄品項</p>';
       return `<div class="border ${p.status === "停用" ? "border-slate-200 opacity-60" : "border-amber-300"} rounded-xl p-3 space-y-1.5 bg-amber-50/40">
         <div class="flex justify-between items-start gap-2">
           <div class="min-w-0">
-            <p class="font-extrabold text-slate-900 truncate">${escapeHtml(p.name)} <span class="text-[10px] px-1.5 py-0.5 rounded ${p.status === "停用" ? "bg-slate-200 text-slate-600" : "bg-emerald-100 text-emerald-800"}">${escapeHtml(p.status||"啟用")}</span></p>
-            <p class="text-xs text-slate-600">${escapeHtml(p.startDate)} ～ ${escapeHtml(p.endDate)}${p.note ? "｜" + escapeHtml(p.note) : ""}</p>
-            <p class="text-[11px] text-amber-800 font-semibold">Teams 提醒：${reminders}</p>
+            <p class="font-extrabold text-slate-900 break-words">${escapeHtml(p.name)} <span class="text-xs px-1.5 py-0.5 rounded ${p.status === "停用" ? "bg-slate-200 text-slate-600" : "bg-emerald-100 text-emerald-800"}">${escapeHtml(p.status||"啟用")}</span></p>
+            <p class="text-sm text-slate-600">${escapeHtml(p.startDate)} ～ ${escapeHtml(p.endDate)}${p.note ? "｜" + escapeHtml(p.note) : ""}</p>
+            <p class="text-sm text-amber-800 font-semibold break-words">Teams 提醒：${reminders}</p>
           </div>
           <div class="flex gap-2 shrink-0 text-xs font-bold">
             <button type="button" onclick="openPromoForm('${p.id}')" class="text-indigo-700 underline">編輯</button>
@@ -1974,7 +1974,7 @@
           </div>`);
       g.items.forEach(it => {
         const ws = promoImportWeeklyPreview(it, weeklyMap);
-        entries.push(`<div class="flex justify-between gap-2 text-xs py-0.5 px-2.5"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(it.sku||"-")}</span> ${escapeHtml(it.itemName)}${it.priceText ? "｜" + escapeHtml(it.priceText) : ""}${it.location ? "｜" + escapeHtml(it.location) : ""}</span><span class="shrink-0 font-bold text-emerald-800">週銷 ${ws === "" ? "未填" : escapeHtml(ws) + " " + escapeHtml(it.unit||"") + "/週"}</span></div>`);
+        entries.push(`<div class="py-1.5 px-2.5 border-b border-slate-100"><p class="text-sm leading-snug break-words"><span class="font-mono text-slate-500">${escapeHtml(it.sku||"-")}</span> <span class="font-semibold">${escapeHtml(it.itemName)}</span></p><p class="text-sm mt-0.5 flex flex-wrap gap-x-3">${it.priceText ? `<span class="text-amber-800 font-semibold">${escapeHtml(it.priceText)}</span>` : ""}${it.location ? `<span class="text-slate-600">${escapeHtml(it.location)}</span>` : ""}<span class="font-bold text-emerald-800">週銷 ${ws === "" ? "未填" : escapeHtml(ws) + " " + escapeHtml(it.unit||"") + "/週"}</span></p></div>`);
       });
     });
     promoPreviewState = { entries, shown: 0 };
@@ -2054,7 +2054,7 @@
       box.innerHTML = '<p class="text-xs font-bold text-red-700">抓不到資料：請確認欄位是「貨號、品項、數字」三欄。</p>';
       return;
     }
-    monthlyPreviewState = { shown: 0, entries: monthlySalesRows.map(r => `<div class="flex justify-between gap-2 px-2.5 py-1.5 text-xs border-b border-slate-100"><span class="truncate"><span class="font-mono text-slate-500">${escapeHtml(r.sku||"-")}</span> ${escapeHtml(r.itemName)}</span><span class="shrink-0 font-semibold">月銷 ${r.monthlyQty} → <b class="text-emerald-800">週銷 ${r.weeklySales}</b></span></div>`) };
+    monthlyPreviewState = { shown: 0, entries: monthlySalesRows.map(r => `<div class="px-2.5 py-1.5 border-b border-slate-100"><p class="text-sm leading-snug break-words"><span class="font-mono text-slate-500">${escapeHtml(r.sku||"-")}</span> <span class="font-semibold">${escapeHtml(r.itemName)}</span></p><p class="text-sm mt-0.5 font-semibold">月銷 ${r.monthlyQty} → <b class="text-emerald-800">週銷 ${r.weeklySales}</b></p></div>`) };
     box.innerHTML = `
       <p class="text-xs font-extrabold text-emerald-900">預覽 ${monthlySalesRows.length} 筆（週銷 = 上月總量 ÷ 4，負數以 0 計），確認後才寫入${monthlySalesRows.length > 800 ? "，會自動分批上傳（每批 800 筆）" : ""}：</p>
       <div id="monthlySalesPreviewList" class="max-h-56 overflow-y-auto border border-slate-200 rounded-lg mt-1.5"></div>
