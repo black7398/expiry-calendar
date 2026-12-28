@@ -57,11 +57,18 @@
     </div>
 
 
-    <section id="todayTaskSection" class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-3">
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <h2 class="text-base md:text-lg font-extrabold text-emerald-950">✅ 今日任務</h2>
-        <span id="todayTaskProgress" class="text-sm font-extrabold text-emerald-800"></span>
-      </div>
+    <section id="todayTaskSection" class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3 md:p-4">
+      <button type="button" id="todayTaskToggle" onclick="toggleTodayTask()" aria-expanded="false" class="w-full min-h-[56px] flex items-center justify-between gap-2 text-left rounded-lg px-1 active:bg-emerald-50">
+        <span class="min-w-0">
+          <span class="block text-base md:text-lg font-extrabold text-emerald-950">✅ 今日任務</span>
+          <span id="todayTaskSummary" class="block text-sm font-bold text-slate-600 truncate">背景同步中…</span>
+        </span>
+        <span class="shrink-0 flex items-center gap-2">
+          <span id="todayTaskProgress" class="text-sm font-extrabold text-emerald-800"></span>
+          <span id="todayTaskChevron" class="text-xl font-extrabold text-emerald-800">＋</span>
+        </span>
+      </button>
+      <div id="todayTaskBody" class="hidden space-y-3 pt-3">
             <div id="addAreaItemBox" class="hidden border-2 border-indigo-200 bg-indigo-50/60 rounded-xl p-3 space-y-2">
         <p class="font-extrabold text-indigo-950">➕ 主管新增區域品項（新品加進分類）</p>
         <div class="grid grid-cols-2 gap-2">
@@ -75,7 +82,8 @@
       </div>
       <p id="todayTaskInfo" class="text-sm text-slate-600"></p>
       <div id="todayTaskList" class="space-y-2"></div>
-      <div id="todayTaskActions" class="flex gap-2"></div>
+      <div id="todayTaskActions" class="sticky bottom-2 z-20 flex flex-wrap gap-2 bg-white/95 backdrop-blur rounded-xl p-2 shadow-lg border border-emerald-200"></div>
+      </div>
     </section>
     <!-- 特價換牌提醒管理（主管 PIN 登入後才進得來，員工不要動） -->
     <section id="promoView" class="hidden space-y-4">
@@ -379,7 +387,7 @@
     catalog: [],
     promotions: [],
     promoItems: [],
-    todayTask: null,
+    todayTask: null, todayTaskOpen: false,
     pendingQueue: [],
     isFlushing: false,
     isLoggedIn: false
@@ -1044,6 +1052,13 @@
     if(Number(w)>Math.max(q*2,50)) return "週銷異常偏高";
     return "";
   }
+  function toggleTodayTask(force){
+    state.todayTaskOpen = typeof force==="boolean" ? force : !state.todayTaskOpen;
+    const body=document.getElementById("todayTaskBody"), btn=document.getElementById("todayTaskToggle"), ch=document.getElementById("todayTaskChevron");
+    if(body) body.classList.toggle("hidden",!state.todayTaskOpen);
+    if(btn) btn.setAttribute("aria-expanded",state.todayTaskOpen?"true":"false");
+    if(ch) ch.textContent=state.todayTaskOpen?"－":"＋";
+  }
   function renderTodayTask(){
     const sec=document.getElementById("todayTaskSection"); if(!sec) return;
     const t=state.todayTask;
@@ -1056,11 +1071,14 @@
       if(sel&&t&&t.areas&&t.areas.length&&!sel.dataset.touched) sel.value=t.areas[0];
       if(sel) sel.onchange=()=>sel.dataset.touched="1";
     }
-    if(!t){ info.textContent="今日任務背景同步中…"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
+    const summary=document.getElementById("todayTaskSummary");
+    toggleTodayTask(state.todayTaskOpen);
+    if(!t){ info.textContent="今日任務背景同步中…"; if(summary)summary.textContent="背景同步中…"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
     const wd=["日","一","二","三","四","五","六"][t.weekday%7];
-    if(!t.areas.length){ info.textContent=t.date+" 星期"+wd+"：今天不用填區域任務。"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
+    if(!t.areas.length){ info.textContent=t.date+" 星期"+wd+"：今天不用填區域任務。"; if(summary)summary.textContent=t.date+" 星期"+wd+"・今天不用填"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
     info.textContent=t.date+" 星期"+wd+" 要寫區域："+t.areas.join("、")+"。逐項填有效日期與數量，沒填會紅字提醒。";
     prog.textContent="進度 "+t.progress.done+"/"+t.progress.total;
+    if(summary) summary.textContent=t.date+" 星期"+wd+"・"+t.areas.join("、")+"・點開填寫";
     const rec={}; (t.records||[]).forEach(r=>rec[r.area+"|"+r.sku]=r);
     list.innerHTML=t.items.map((it,i)=>{
       const r=rec[it.area+"|"+it.sku]; const done=r&&r.status!=="退回";
@@ -1073,9 +1091,9 @@
           <input type="number" inputmode="numeric" min="0" id="tt-qty-${i}" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
         </div></div>`;
     }).join("");
-    act.innerHTML=`<button type="button" onclick="submitTodayTask()" class="flex-1 min-h-[52px] rounded-lg bg-emerald-700 text-white font-extrabold">儲存今日任務</button>`+
-      (isManager()?`<button type="button" onclick="reviewTodayTask('確認')" class="flex-1 min-h-[52px] rounded-lg bg-indigo-900 text-white font-extrabold">主管確認</button>
-      <button type="button" onclick="reviewTodayTask('退回')" class="flex-1 min-h-[52px] rounded-lg bg-red-50 text-red-700 border border-red-300 font-extrabold">退回重填</button>`:"")+
+    act.innerHTML=`<button type="button" onclick="submitTodayTask()" class="flex-1 min-w-[140px] min-h-[60px] px-4 rounded-xl bg-emerald-700 text-white text-base md:text-lg font-extrabold">儲存今日任務</button>`+
+      (isManager()?`<button type="button" onclick="reviewTodayTask('確認')" class="flex-1 min-w-[140px] min-h-[60px] px-4 rounded-xl bg-indigo-900 text-white text-base md:text-lg font-extrabold">主管確認</button>
+      <button type="button" onclick="reviewTodayTask('退回')" class="flex-1 min-w-[120px] min-h-[60px] px-4 rounded-xl bg-red-50 text-red-700 border-2 border-red-300 text-base font-extrabold">退回重填</button>`:"")+
       (t.missing&&t.missing.length?`<p class="w-full text-sm font-bold text-red-700">漏填 ${t.missing.length} 項：${t.missing.slice(0,8).map(m=>escapeHtml(m.sku)).join("、")}${t.missing.length>8?"…":""}</p>`:"");
   }
   async function addAreaItem(){
@@ -1087,7 +1105,7 @@
     if(data.status!=="ok") return alert(data.message||"新增失敗");
     if(data.todayTask) state.todayTask=data.todayTask;
     document.getElementById("aa-sku").value=""; document.getElementById("aa-name").value=""; document.getElementById("aa-unit").value="";
-    renderTodayTask(); alert(data.message);
+    state.todayTaskOpen=true; renderTodayTask(); alert(data.message);
   }
   async function submitTodayTask(){
     const t=state.todayTask; if(!t) return;
