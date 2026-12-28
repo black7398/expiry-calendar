@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <style>
+    .act-btn{min-height:44px;padding:8px 14px;border-radius:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
   </style>
 </head>
@@ -18,10 +19,10 @@
 </script>
 
   <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center gap-2">
+    <div class="max-w-6xl mx-auto px-4 py-2 md:py-3 flex justify-between items-center gap-2">
       <div class="min-w-0">
         <h1 class="text-base md:text-lg font-bold tracking-wide truncate">商品效期月曆管理系統</h1>
-        <p class="text-[11px] md:text-xs text-indigo-200 truncate">登入零停頓 ＋ 樂觀即時更新 ＋ 背景佇列同步 ＋ FIFO 累計完銷試算</p>
+        <p class="hidden sm:block text-[11px] md:text-xs text-indigo-200 truncate">登入零停頓 ＋ 樂觀即時更新 ＋ 背景佇列同步 ＋ FIFO 累計完銷試算</p>
       </div>
       <div id="userBadge" class="hidden flex items-center gap-2 shrink-0">
         <span id="syncStatusPill" class="text-[11px] px-2 py-1 rounded font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">已同步</span>
@@ -57,6 +58,19 @@
 
     <!-- 特價換牌提醒管理（主管 PIN 登入後才進得來，員工不要動） -->
     <section id="promoView" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3.5 md:p-4 space-y-2.5">
+        <h3 class="font-extrabold text-indigo-950">📥 上傳活動 Excel，整批匯入品項與期限</h3>
+        <p class="text-sm text-slate-600">上傳後先預覽，確認才匯入。Always 常態活動會略過不提醒。</p>
+        <input id="promoImportFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewPromoImportFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
+        <div id="promoImportPreview"></div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-2.5">
+        <h3 class="font-extrabold text-emerald-950">📥 上傳上月銷量 Excel，自動算週銷（÷4）</h3>
+        <p class="text-sm text-slate-600">三欄：貨號、品項、上月總銷量。先預覽，確認才寫入。</p>
+        <input id="monthlySalesFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewMonthlySalesFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
+        <div id="monthlySalesPreview"></div>
+      </div>
       <div class="bg-white rounded-xl shadow-sm border-2 border-amber-300 p-3.5 md:p-4 space-y-2">
         <h2 class="text-base md:text-lg font-extrabold text-amber-950">🏷️ 特價換牌提醒（主管管理）</h2>
         <p class="text-sm text-slate-600">活動開始／結束前一天與當天，早上約 8 點 Teams 提醒換牌。</p>
@@ -107,21 +121,20 @@
       </div>
 
 
-      <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3.5 md:p-4 space-y-2.5">
-        <h3 class="font-extrabold text-indigo-950">📥 上傳活動 Excel，整批匯入品項與期限</h3>
-        <p class="text-sm text-slate-600">上傳後先預覽，確認才匯入。Always 常態活動會略過不提醒。</p>
-        <input id="promoImportFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewPromoImportFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
-        <div id="promoImportPreview"></div>
-      </div>
-
-      <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-2.5">
-        <h3 class="font-extrabold text-emerald-950">📥 上傳上月銷量 Excel，自動算週銷（÷4）</h3>
-        <p class="text-sm text-slate-600">三欄：貨號、品項、上月總銷量。先預覽，確認才寫入。</p>
-        <input id="monthlySalesFile" type="file" accept=".xlsx,.xls,.csv" onchange="previewMonthlySalesFile(this)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2.5 bg-white" />
-        <div id="monthlySalesPreview"></div>
-      </div>
     </section>
 
+
+    <!-- 跨月搜尋：查產品效期有沒有登錄 -->
+    <div class="bg-white p-3 md:p-4 rounded-xl shadow-sm border-2 border-indigo-200 space-y-1.5">
+      <label for="globalSearchInput" class="block text-sm font-extrabold text-indigo-950">🔍 跨月搜尋效期（輸入貨號或品名，查全部月份）</label>
+      <div class="flex gap-2">
+        <input id="globalSearchInput" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" autocomplete="off"
+          oninput="handleGlobalSearch(this.value)" placeholder="例：輸入貨號或 燕麥 / 餅乾，立刻看有沒有登錄"
+          class="flex-1 min-w-0 px-3 py-3 min-h-[52px] text-sm border border-indigo-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-600 outline-none" />
+        <button type="button" onclick="clearGlobalSearch()" class="px-3 min-h-[52px] rounded-lg border border-slate-300 text-xs font-bold text-slate-700 shrink-0">清除</button>
+      </div>
+      <p class="text-[11px] text-slate-500">搜尋結果含全部月份與已售完/下架紀錄；查不到代表尚未登錄。Teams 提醒：到期前 60 天、30 天、14 天、前一天、當天，已售完/下架不提醒。</p>
+    </div>
 
     <!-- 每月 10 號前促銷申請決策橫幅 -->
     <div id="promoDecisionBanner" class="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-400 rounded-xl p-3.5 md:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -142,61 +155,49 @@
     <!-- 月份切換與操作列 -->
     <div class="bg-white p-3 md:p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-2.5 justify-between items-center">
       <div class="flex items-center gap-1.5 md:gap-2">
-        <button type="button" onclick="changeMonth(-1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-xs md:text-sm">◀ 上月</button>
+        <button type="button" onclick="changeMonth(-1)" class="px-3 min-h-[44px] rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-sm">◀ 上月</button>
         <h2 id="currentMonthTitle" class="text-base md:text-lg font-extrabold text-indigo-950 min-w-[110px] md:min-w-[130px] text-center"></h2>
-        <button type="button" onclick="changeMonth(1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-xs md:text-sm">下月 ▶</button>
-        <button type="button" onclick="jumpToToday()" class="ml-0.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">本月</button>
+        <button type="button" onclick="changeMonth(1)" class="px-3 min-h-[44px] rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-sm">下月 ▶</button>
+        <button type="button" onclick="jumpToToday()" class="ml-0.5 px-3 min-h-[44px] rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold text-slate-700">本月</button>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="flushQueueAndRefresh()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">↻ 立即同步/更新</button>
-        <button type="button" onclick="exportCSV()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">⬇ 匯出</button>
-        <button type="button" onclick="openItemModal()" class="px-3.5 py-2 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white text-xs md:text-sm font-bold shadow">＋ 登入新效期</button>
+        <button type="button" onclick="flushQueueAndRefresh()" class="px-3 min-h-[44px] rounded-lg border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50">↻ 立即同步/更新</button>
+        <button type="button" onclick="exportCSV()" class="px-3 min-h-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold">⬇ 匯出</button>
+        <button type="button" onclick="openItemModal()" class="px-3.5 min-h-[44px] rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white text-sm font-bold shadow">＋ 登入新效期</button>
       </div>
-    </div>
-
-    <!-- 跨月搜尋：查產品效期有沒有登錄 -->
-    <div class="bg-white p-3 md:p-4 rounded-xl shadow-sm border-2 border-indigo-200 space-y-1.5">
-      <label for="globalSearchInput" class="block text-sm font-extrabold text-indigo-950">🔍 跨月搜尋效期（輸入貨號或品名，查全部月份）</label>
-      <div class="flex gap-2">
-        <input id="globalSearchInput" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" autocomplete="off"
-          oninput="handleGlobalSearch(this.value)" placeholder="例：輸入貨號或 燕麥 / 餅乾，立刻看有沒有登錄"
-          class="flex-1 min-w-0 px-3 py-3 min-h-[52px] text-sm border border-indigo-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-600 outline-none" />
-        <button type="button" onclick="clearGlobalSearch()" class="px-3 min-h-[52px] rounded-lg border border-slate-300 text-xs font-bold text-slate-700 shrink-0">清除</button>
-      </div>
-      <p class="text-[11px] text-slate-500">搜尋結果含全部月份與已售完/下架紀錄；查不到代表尚未登錄。Teams 提醒：到期前 60 天、30 天、14 天、前一天、當天，已售完/下架不提醒。</p>
     </div>
 
     <!-- 狀態統計卡 -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
-      <div class="bg-rose-100 border border-rose-300 rounded-xl p-2.5 md:p-3 flex justify-between items-center">
+      <button type="button" onclick="setStatFilter('STAT_2W')" class="bg-rose-100 border border-rose-300 rounded-xl p-2.5 md:p-3 flex justify-between items-center text-left min-h-[56px] active:scale-[.98]">
         <div>
           <p class="text-xs font-bold text-rose-900">剩餘 2 週內</p>
           <p class="text-[11px] text-rose-700">14天內緊急出清</p>
         </div>
         <span id="stat2W" class="text-xl md:text-2xl font-extrabold text-rose-800">0</span>
-      </div>
-      <div class="bg-red-50 border border-red-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center">
+      </button>
+      <button type="button" onclick="setStatFilter('STAT_RISK')" class="bg-red-50 border border-red-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center text-left min-h-[56px] active:scale-[.98]">
         <div>
           <p class="text-xs font-bold text-red-800">預估賣不完（滯銷風險）</p>
           <p class="text-[11px] text-red-600">依 FIFO 累計週均銷試算</p>
         </div>
         <span id="statUnsellable" class="text-xl md:text-2xl font-extrabold text-red-700">0</span>
-      </div>
-      <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center">
+      </button>
+      <button type="button" onclick="setStatFilter('STAT_NEXT')" class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center text-left min-h-[56px] active:scale-[.98]">
         <div>
           <p class="text-xs font-bold text-amber-900">下檔期涵蓋品項</p>
           <p id="statNextCycleLabel" class="text-[11px] text-amber-700">涵蓋下月＋下下月到期</p>
         </div>
         <span id="statNextCycle" class="text-xl md:text-2xl font-extrabold text-amber-700">0</span>
-      </div>
-      <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center">
+      </button>
+      <button type="button" onclick="setStatFilter('STAT_TOTAL')" class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 md:p-3 flex justify-between items-center text-left min-h-[56px] active:scale-[.98]">
         <div>
           <p class="text-xs font-bold text-emerald-900">追蹤中總筆數</p>
           <p class="text-[11px] text-emerald-700">點日期可看明細</p>
         </div>
         <span id="statTotal" class="text-xl md:text-2xl font-extrabold text-emerald-700">0</span>
-      </div>
+      </button>
     </div>
 
     <!-- 月曆區 -->
@@ -932,6 +933,18 @@
     renderAll();
   }
 
+  function setStatFilter(mode) {
+    state.filterMode = mode; state.selectedDateFilter = ""; state.searchQuery = "";
+    const gs = document.getElementById("globalSearchInput"); if (gs) gs.value = "";
+    renderAll();
+    document.getElementById("detailSection").scrollIntoView({ behavior: "smooth" });
+  }
+  function enableWeeklyEdit(btn) {
+    const input = btn.parentElement.querySelector("input");
+    if (!input) return;
+    input.readOnly = false; input.focus(); input.select();
+    btn.textContent = "改完點外面儲存";
+  }
   function activatePromoAuditView() {
     state.filterMode = "PROMO_AUDIT";
     state.selectedDateFilter = "";
@@ -1088,8 +1101,8 @@
 
         mobileSummaryHtml = `
           <div class="md:hidden mt-1 space-y-0.5">
-            <div class="text-[10px] leading-tight px-1 py-0.5 rounded border text-center font-extrabold truncate ${mobilePillStyle}">
-              ${dayItems.length}品/${totalQty}件
+            <div class="text-[11px] leading-tight px-0.5 py-1 rounded border text-center font-extrabold whitespace-nowrap ${mobilePillStyle}">
+              ${dayItems.length}品<br>${totalQty}件
             </div>
           </div>`;
       }
@@ -1098,7 +1111,7 @@
         <div>
           <div class="flex justify-between items-center mb-1">
             <span class="text-[11px] md:text-xs font-extrabold ${isToday ? "bg-indigo-900 text-white w-5 h-5 rounded-full flex items-center justify-center" : "text-slate-700"}">${day}</span>
-            <button type="button" onclick="event.stopPropagation(); openItemModal(null, '${dateStr}')" class="text-xs text-indigo-700 hover:bg-indigo-100 px-1 rounded font-bold" title="在此日新增品項">＋</button>
+            <button type="button" onclick="event.stopPropagation(); openItemModal(null, '${dateStr}')" class="w-9 h-9 shrink-0 text-lg leading-none text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-full font-extrabold" title="在此日新增品項">＋</button>
           </div>
           <div class="hidden md:block space-y-1 max-h-[82px] overflow-y-auto pr-0.5">
             ${desktopBadgesHtml}
@@ -1200,7 +1213,16 @@
       list.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
       title = `🔍 跨月搜尋「${state.searchQuery}」：共 ${list.length} 筆（全部月份）`;
       sortHint = list.length ? "已登錄效期如下，依到期日排序；狀態為已出清/下架者不發提醒" : "查不到代表這個產品尚未登錄效期，可按下方按鈕直接新增";
-    } else if (state.filterMode === "PROMO_AUDIT") {
+    } else if (state.filterMode === "STAT_2W" || state.filterMode === "STAT_RISK" || state.filterMode === "STAT_TOTAL") {
+      list = state.items.filter(it => {
+        if (it.status === "已出清/下架") return false;
+        if (state.filterMode === "STAT_TOTAL") return true;
+        if (state.filterMode === "STAT_2W") { const d = getDayDiff(it.expiryDate); return d !== null && d >= 0 && d <= 14; }
+        const ev = fifoMap.get(it.id); return ev && ev.status === "RISK";
+      });
+      list.sort((a,b)=>String(a.expiryDate).localeCompare(String(b.expiryDate)));
+      title = (state.filterMode === "STAT_2W" ? "剩餘 2 週內" : state.filterMode === "STAT_RISK" ? "預估賣不完" : "追蹤中全部") + `（共 ${list.length} 筆）`;
+    } else if (state.filterMode === "PROMO_AUDIT" || state.filterMode === "STAT_NEXT") {
       list = [...getPromoCycleCandidates()];
       list.sort((a, b) => {
         const evA = fifoMap.get(a.id) || {};
@@ -1275,9 +1297,9 @@
             <div class="flex items-center gap-1">
               <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
                      onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
-                     placeholder="週均銷"
+                     placeholder="週均銷" readonly
                      class="w-16 px-1.5 py-1 text-xs border border-slate-300 rounded bg-white font-bold text-right focus:ring-2 focus:ring-amber-500 outline-none" />
-              <span class="text-[11px] text-slate-500">${it.unit}/週</span>
+              <span class="text-[11px] text-slate-500">${it.unit}/週</span><button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-100 text-amber-900 text-xs">編輯</button>
             </div>
           </td>
           <td class="p-2.5">${renderSellThroughBadge(it, fifoMap)}</td>
@@ -1285,11 +1307,11 @@
             <div class="font-semibold text-slate-800">${it.status}</div>
             <div class="text-[11px] text-slate-500 truncate" title="${escapeAttr(it.note || "")}">${it.note || "-"}</div>
           </td>
-          <td class="p-2.5 space-x-2 whitespace-nowrap">
-            <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700 underline font-bold">＋複製批次</button>
-            <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700 underline font-bold">編輯</button>
-            ${it.status !== "已出清/下架" ? `<button type="button" onclick="markSoldOut('${it.id}')" class="text-slate-600 underline font-bold">售完下架</button>` : ""}
-            <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600 underline font-bold">刪除</button>
+          <td class="p-2.5"><div class="flex flex-wrap gap-2">
+            <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="act-btn bg-emerald-50 text-emerald-800">＋複製批次</button>
+            <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="act-btn bg-indigo-50 text-indigo-800">編輯</button>
+            ${it.status !== "已出清/下架" ? `<button type="button" onclick="markSoldOut('${it.id}')" class="act-btn bg-slate-100 text-slate-700">售完下架</button>` : ""}
+            <button type="button" onclick="deleteItem('${it.id}')" class="act-btn bg-red-50 text-red-700 ml-3">刪除</button></div>
           </td>
         </tr>`;
     }).join("");
@@ -1326,9 +1348,9 @@
             <div class="flex items-center gap-1">
               <input type="number" min="0" step="0.1" value="${sharedWs === "" ? "" : sharedWs}"
                      onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
-                     placeholder="輸入"
+                     placeholder="輸入" readonly
                      class="w-20 px-2 py-1 text-xs border border-amber-300 rounded bg-white font-bold text-right" />
-              <span class="text-xs text-slate-600">${it.unit}/週</span>
+              <span class="text-xs text-slate-600">${it.unit}/週</span><button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-200 text-amber-950 text-xs">編輯</button>
             </div>
           </div>
 
@@ -1336,11 +1358,11 @@
 
           ${it.note ? `<div class="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">${it.note}</div>` : ""}
 
-          <div class="flex items-center justify-end gap-3 pt-1 text-xs font-bold">
-            <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="text-emerald-700">＋複製批次</button>
-            <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="text-indigo-700">編輯</button>
-            ${it.status !== "已出清/下架" ? `<button type="button" onclick="markSoldOut('${it.id}')" class="text-slate-600">售完下架</button>` : `<span class="text-slate-400">已結案</span>`}
-            <button type="button" onclick="deleteItem('${it.id}')" class="text-red-600">刪除</button>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-1 text-sm font-bold">
+            <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="act-btn bg-emerald-50 text-emerald-800">＋複製批次</button>
+            <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="act-btn bg-indigo-50 text-indigo-800">編輯</button>
+            ${it.status !== "已出清/下架" ? `<button type="button" onclick="markSoldOut('${it.id}')" class="act-btn bg-slate-100 text-slate-700">售完下架</button>` : `<span class="text-slate-400">已結案</span>`}
+            <button type="button" onclick="deleteItem('${it.id}')" class="act-btn bg-red-50 text-red-700 ml-3">刪除</button>
           </div>
         </div>`;
     }).join("");
@@ -1503,7 +1525,9 @@
   }
 
   function deleteItem(id) {
-    if (!confirm("確定要刪除此筆效期紀錄嗎？")) return;
+    const it = state.items.find(x => x.id === id);
+    if (!confirm(`確定刪除「${it ? it.itemName : ""}」？到期 ${it ? it.expiryDate : ""}，本批 ${it ? it.qty + it.unit : ""}。刪除後無法復原。`)) return;
+    if (!confirm("再確認一次：真的要刪除這筆效期紀錄？")) return;
     state.items = state.items.filter(x => x.id !== id);
     saveCache();
     renderAll();
@@ -1571,7 +1595,7 @@
       box.innerHTML = '<p class="text-xs text-slate-400 py-2">尚無特價活動，按下方新增（例：聖誕節 12/1～12/25、每月跨月特價）。</p>';
       return;
     }
-    box.innerHTML = state.promotions.map(p => {
+    const renderOne = p => {
       const items = state.promoItems.filter(i => i.promoId === p.id);
       const reminders = promoReminderDates(p).map(r => r.date.slice(5) + " " + r.label).join("、");
       const itemLines = items.length ? items.map(i =>
@@ -1584,14 +1608,18 @@
             <p class="text-sm text-slate-600">${escapeHtml(p.startDate)} ～ ${escapeHtml(p.endDate)}${p.note ? "｜" + escapeHtml(p.note) : ""}</p>
             <p class="text-sm text-amber-800 font-semibold break-words">Teams 提醒：${reminders}</p>
           </div>
-          <div class="flex gap-2 shrink-0 text-xs font-bold">
-            <button type="button" onclick="openPromoForm('${p.id}')" class="text-indigo-700 underline">編輯</button>
-            <button type="button" onclick="deletePromo('${p.id}')" class="text-red-600 underline">刪除</button>
+          <div class="flex gap-2 shrink-0 text-sm font-bold">
+            <button type="button" onclick="openPromoForm('${p.id}')" class="act-btn bg-indigo-50 text-indigo-800">編輯</button>
+            <button type="button" onclick="deletePromo('${p.id}')" class="act-btn bg-red-50 text-red-700 ml-2">刪除</button>
           </div>
         </div>
         <div class="border-t border-amber-200/70 pt-1">${itemLines}</div>
       </div>`;
-    }).join("");
+    };
+    const todayStr = new Date().toISOString().slice(0,10);
+    const active = state.promotions.filter(p => String(p.endDate||"") >= todayStr);
+    const ended = state.promotions.filter(p => String(p.endDate||"") < todayStr);
+    box.innerHTML = (active.length ? active.map(renderOne).join("") : '<p class="text-sm text-slate-400 py-2">目前沒有進行中或即將開始的活動。</p>') + (ended.length ? `<details class="border border-slate-200 rounded-xl p-3 bg-slate-50"><summary class="font-extrabold text-slate-600 cursor-pointer min-h-[44px] flex items-center">已結束活動（${ended.length} 個，點開看）</summary><div class="space-y-2 mt-2">${ended.map(renderOne).join("")}</div></details>` : "");
   }
   function addPromoItemRow(it = {}) {
     const wrap = document.getElementById("promoItemRows");
@@ -1718,7 +1746,8 @@
   }
   async function deletePromo(id) {
     const p = state.promotions.find(x => x.id === id);
-    if (!confirm(`確定刪除活動「${p ? p.name : id}」與其品項？`)) return;
+    if (!confirm(`確定刪除活動「${p ? p.name : id}」與其全部品項？刪除後無法復原。`)) return;
+    if (!confirm("再確認一次：真的要刪除這個活動？")) return;
     showLoading(true);
     try { await postPromoAction({ action: "DELETE_PROMOTION", id });
       await loadItemsOnly(); renderAll();
