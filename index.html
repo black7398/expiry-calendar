@@ -41,8 +41,8 @@
           <input id="loginUser" type="text" placeholder="例：988034 或 王小明" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
         </div>
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">系統 PIN 碼</label>
-          <input id="loginPin" type="password" inputmode="numeric" placeholder="請輸入 PIN 碼" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
+          <label class="block text-sm font-medium text-slate-700 mb-1">主管 PIN 碼（員工免填）</label>
+          <input id="loginPin" type="password" inputmode="numeric" placeholder="員工留空；主管填 PIN" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none" />
         </div>
         <button type="submit" class="w-full bg-indigo-900 hover:bg-indigo-800 text-white font-bold py-3 rounded-lg shadow transition">進入月曆系統</button>
       </form>
@@ -163,7 +163,7 @@
 
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="flushQueueAndRefresh()" class="px-3 min-h-[44px] rounded-lg border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50">↻ 立即同步/更新</button>
-        <button type="button" onclick="exportCSV()" class="px-3 min-h-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold">⬇ 匯出</button>
+        <button data-manager-only type="button" onclick="exportCSV()" class="px-3 min-h-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold">⬇ 匯出</button>
         <button type="button" onclick="openItemModal()" class="px-3.5 min-h-[44px] rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white text-sm font-bold shadow">＋ 登入新效期</button>
       </div>
     </div>
@@ -346,6 +346,8 @@
   const now = new Date();
   const state = {
     staff: "",
+    empId: "",
+    role: "staff",
     pin: "",
     viewYear: now.getFullYear(),
     viewMonth: now.getMonth() + 1,
@@ -361,6 +363,15 @@
     isLoggedIn: false
   };
 
+  function isManager(){return state.role==="manager";}
+  function applyRoleUI(){
+    const mgr=isManager();
+    document.getElementById("navPromoBtn").classList.toggle("hidden",!mgr);
+    if(!mgr){document.getElementById("promoView").classList.add("hidden");document.getElementById("calendarView")?.classList.remove("hidden");}
+    document.querySelectorAll("[data-manager-only]").forEach(el=>el.classList.toggle("hidden",!mgr));
+    const w=document.getElementById("inputWeeklySales"); if(w){w.readOnly=!mgr;w.title=mgr?"":"週均銷僅主管可修改";}
+    const chk=document.getElementById("chkSaveCatalog"); if(chk&&!mgr)chk.checked=true;
+  }
   function saveCache() {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -403,7 +414,7 @@
   }
 
   function enqueueBackgroundAction(payload) {
-    state.pendingQueue.push(payload);
+    state.pendingQueue.push({ empId: state.empId || state.staff, staff: state.staff, ...payload });
     saveCache();
     updateSyncBadge();
     processBackgroundQueue();
@@ -797,13 +808,16 @@
 
   async function loadItemsOnly() {
     const pinForLoad = state.pin || document.getElementById("loginPin")?.value.trim() || "";
-    const res = await fetch(GAS_URL + "?app=expiry&pin=" + encodeURIComponent(pinForLoad), { cache: "no-store" });
+    const empForLoad = state.empId || state.staff || document.getElementById("loginUser")?.value.trim() || "";
+    const res = await fetch(GAS_URL + "?app=expiry&pin=" + encodeURIComponent(pinForLoad) + "&empId=" + encodeURIComponent(empForLoad), { cache: "no-store" });
     const data = await res.json();
+    if(data.status!=="ok") throw new Error(data.message||"載入失敗");
+    if(data.role) state.role=data.role; if(data.empId) state.empId=data.empId;
     if (state.pendingQueue.length === 0 && !state.isFlushing) {
       state.items = data.items || [];
       state.catalog = data.catalog || [];
-      state.promotions = data.promotions || [];
-      state.promoItems = data.promoItems || [];
+      state.promotions = isManager() ? (data.promotions || []) : [];
+      state.promoItems = isManager() ? (data.promoItems || []) : [];
       saveCache();
     }
   }
@@ -817,15 +831,18 @@
     } catch (e) {}
   }
 
-  function enterCalendarApp(user, pin) {
+  function enterCalendarApp(user, pin, role, empId) {
     state.staff = user;
+    state.empId = empId || user;
+    state.role = role || "staff";
     state.pin = pin;
     state.isLoggedIn = true;
 
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("appView").classList.remove("hidden");
     document.getElementById("userBadge").classList.remove("hidden");
-    document.getElementById("userLabel").textContent = user;
+    document.getElementById("userLabel").textContent = user + (isManager()?"（主管）":"（員工）");
+    applyRoleUI();
     updateSyncBadge();
     renderAll();
 
@@ -835,53 +852,27 @@
   async function handleLogin() {
     const user = document.getElementById("loginUser").value.trim();
     const pin = document.getElementById("loginPin").value.trim();
-    if (!user) return alert("請輸入操作人員姓名或員工編號！");
-
-    const hasCache = state.items.length > 0 || state.catalog.length > 0 || loadCache();
-
-    if (hasCache) {
-      enterCalendarApp(user, pin);
-      if (pin) {
-        fetch(GAS_URL, {
-          method: "POST",
-          body: JSON.stringify({ action: "VERIFY_LOGIN", pin })
-        })
-          .then(r => r.json())
-          .then(v => {
-            if (v && v.status !== "ok") {
-              alert(v.message || "PIN 碼錯誤");
-            }
-          })
-          .catch(() => {});
-      }
-      return;
-    }
-
+    if (!user) return alert("請輸入員工編號！");
     showLoading(true);
     try {
-      const verifyRes = await fetch(GAS_URL, {
-        method: "POST",
-        body: JSON.stringify({ action: "VERIFY_LOGIN", pin })
-      });
+      const verifyRes = await fetch(GAS_URL, { method: "POST", body: JSON.stringify({ action: "VERIFY_LOGIN", empId: user, pin }) });
       const verifyData = await verifyRes.json();
-      if (verifyData.status !== "ok") {
-        showLoading(false);
-        return alert(verifyData.message || "PIN 碼錯誤");
-      }
-
+      if (verifyData.status !== "ok") { showLoading(false); return alert(verifyData.message || "登入失敗"); }
+      state.role = verifyData.role || "staff"; state.empId = verifyData.empId || user; state.staff = verifyData.name || user; state.pin = pin;
+      loadCache();
       await loadItemsOnly();
+      showLoading(false);
+      enterCalendarApp(verifyData.name || user, pin, state.role, state.empId);
     } catch (err) {
       showLoading(false);
-      return alert("連線失敗，請確認 GAS_URL 是否正確且部署權限設為「所有人」。");
+      alert("連線失敗，請確認網路與部署權限。");
     }
-    showLoading(false);
-    enterCalendarApp(user, pin);
   }
 
   function logout() {
     state.isLoggedIn = false;
-    state.staff = "";
-    state.pin = "";
+    state.staff = ""; state.empId=""; state.role="staff";
+    state.pin = ""; state.promotions=[]; state.promoItems=[];
     document.getElementById("loginPin").value = "";
     document.getElementById("appView").classList.add("hidden");
     document.getElementById("userBadge").classList.add("hidden");
@@ -1135,6 +1126,7 @@
 
   // 樂觀更新週均銷：畫面秒改，寫入排入背景佇列
   function saveSharedWeeklySales(sourceItem, rawVal) {
+    if(!isManager()) return alert("週均銷僅主管可修改");
     const val = rawVal === "" ? "" : Number(rawVal);
     if (val !== "" && (isNaN(val) || val < 0)) return alert("請輸入有效的週均銷數字");
 
@@ -1299,7 +1291,7 @@
                      onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
                      placeholder="週均銷" readonly
                      class="w-16 px-1.5 py-1 text-xs border border-slate-300 rounded bg-white font-bold text-right focus:ring-2 focus:ring-amber-500 outline-none" />
-              <span class="text-[11px] text-slate-500">${it.unit}/週</span><button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-100 text-amber-900 text-xs">編輯</button>
+              <span class="text-[11px] text-slate-500">${it.unit}/週</span>${isManager()?`<button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-100 text-amber-900 text-xs">編輯</button>`:""}
             </div>
           </td>
           <td class="p-2.5">${renderSellThroughBadge(it, fifoMap)}</td>
@@ -1311,7 +1303,7 @@
             <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="act-btn bg-emerald-50 text-emerald-800">＋複製批次</button>
             <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="act-btn bg-indigo-50 text-indigo-800">編輯</button>
             ${it.status !== "已出清/下架" ? `<button type="button" onclick="markSoldOut('${it.id}')" class="act-btn bg-slate-100 text-slate-700">售完下架</button>` : ""}
-            <button type="button" onclick="deleteItem('${it.id}')" class="act-btn bg-red-50 text-red-700 ml-3">刪除</button></div>
+            ${isManager()?`<button type="button" onclick="deleteItem('${it.id}')" class="act-btn bg-red-50 text-red-700 ml-3">刪除</button>`:""}</div>
           </td>
         </tr>`;
     }).join("");
@@ -1350,7 +1342,7 @@
                      onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
                      placeholder="輸入" readonly
                      class="w-20 px-2 py-1 text-xs border border-amber-300 rounded bg-white font-bold text-right" />
-              <span class="text-xs text-slate-600">${it.unit}/週</span><button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-200 text-amber-950 text-xs">編輯</button>
+              <span class="text-xs text-slate-600">${it.unit}/週</span>${isManager()?`<button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-200 text-amber-950 text-xs">編輯</button>`:""}
             </div>
           </div>
 
@@ -1362,7 +1354,7 @@
             <button type="button" onclick='cloneNextBatch(${JSON.stringify(it)})' class="act-btn bg-emerald-50 text-emerald-800">＋複製批次</button>
             <button type="button" onclick='openItemModal(${JSON.stringify(it)})' class="act-btn bg-indigo-50 text-indigo-800">編輯</button>
             ${it.status !== "已出清/下架" ? `<button type="button" onclick="markSoldOut('${it.id}')" class="act-btn bg-slate-100 text-slate-700">售完下架</button>` : `<span class="text-slate-400">已結案</span>`}
-            <button type="button" onclick="deleteItem('${it.id}')" class="act-btn bg-red-50 text-red-700 ml-3">刪除</button>
+            ${isManager()?`<button type="button" onclick="deleteItem('${it.id}')" class="act-btn bg-red-50 text-red-700 ml-3">刪除</button>`:""}
           </div>
         </div>`;
     }).join("");
@@ -1414,6 +1406,9 @@
     recalcTotalQty();
     updateModalSellPreview();
 
+    const staffEditExisting=!isManager()&&!!existing;
+    ["inputExpiryDate","inputSku","inputItemName","inputUnit","inputStatus","quickSearchInput"].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=staffEditExisting;});
+    applyRoleUI();
     document.getElementById("itemModal").classList.remove("hidden");
     setTimeout(() => document.getElementById("quickSearchInput").focus(), 50);
   }
@@ -1430,7 +1425,7 @@
     const itemName = document.getElementById("inputItemName").value.trim();
     const unit = document.getElementById("inputUnit").value.trim() || "件";
     const weeklySalesRaw = document.getElementById("inputWeeklySales").value;
-    const weeklySales = weeklySalesRaw === "" ? "" : Number(weeklySalesRaw);
+    const weeklySales = !isManager() ? "" : (weeklySalesRaw === "" ? "" : Number(weeklySalesRaw));
     const status = document.getElementById("inputStatus").value;
     const extraNote = document.getElementById("inputNote").value.trim();
     const saveToCatalog = document.getElementById("chkSaveCatalog").checked;
@@ -1525,6 +1520,7 @@
   }
 
   function deleteItem(id) {
+    if(!isManager()) return alert("刪除僅限主管");
     const it = state.items.find(x => x.id === id);
     if (!confirm(`確定刪除「${it ? it.itemName : ""}」？到期 ${it ? it.expiryDate : ""}，本批 ${it ? it.qty + it.unit : ""}。刪除後無法復原。`)) return;
     if (!confirm("再確認一次：真的要刪除這筆效期紀錄？")) return;
@@ -1568,6 +1564,7 @@
   // ===== 特價換牌提醒（主管管理）=====
   let monthlySalesRows = [];
   function showMainView(view) {
+    if(view==="promo"&&!isManager()) return alert("特價換牌僅限主管");
     const promo = view === "promo";
     document.querySelectorAll("#appView > *").forEach(el => {
       if (el.id === "mainViewNav") return;
@@ -1710,7 +1707,7 @@
   }
   function closePromoForm() { document.getElementById("promoFormCard").classList.add("hidden"); }
   async function postPromoAction(payload) {
-    const res = await fetch(GAS_URL, { method: "POST", body: JSON.stringify({ ...payload, pin: state.pin, staff: state.staff }) });
+    const res = await fetch(GAS_URL, { method: "POST", body: JSON.stringify({ ...payload, pin: state.pin, empId: state.empId, staff: state.staff }) });
     const data = await res.json();
     if (data.status !== "ok") throw new Error(data.message || "儲存失敗");
     return data;
