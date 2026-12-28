@@ -372,32 +372,56 @@
     const w=document.getElementById("inputWeeklySales"); if(w){w.readOnly=!mgr;w.title=mgr?"":"週均銷僅主管可修改";}
     const chk=document.getElementById("chkSaveCatalog"); if(chk&&!mgr)chk.checked=true;
   }
+  const LOGIN_KEY = "EXPIRY_LOGIN_IDENTITY_V1"; // 只記員編/姓名/角色，不存 PIN
+  function cacheKeyFor(role){ return CACHE_KEY + "_" + (role === "manager" ? "manager" : "staff"); }
+  function saveIdentity(){
+    try{ if(state.empId) localStorage.setItem(LOGIN_KEY, JSON.stringify({empId:state.empId,name:state.staff,role:state.role})); }catch(e){}
+  }
+  function loadIdentity(){
+    try{ const v=JSON.parse(localStorage.getItem(LOGIN_KEY)||"null"); return (v&&v.empId)?v:null; }catch(e){ return null; }
+  }
   function saveCache() {
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({
+      // 空資料不覆蓋既有好快取
+      if(!state.items.length && !state.catalog.length){
+        const old=localStorage.getItem(cacheKeyFor(state.role));
+        if(old && JSON.parse(old).items?.length) return;
+      }
+      localStorage.setItem(cacheKeyFor(state.role), JSON.stringify({
         items: state.items,
         catalog: state.catalog,
-        promotions: state.promotions,
-        promoItems: state.promoItems,
+        promotions: isManager() ? state.promotions : [],
+        promoItems: isManager() ? state.promoItems : [],
         savedAt: Date.now()
       }));
     } catch (e) {}
   }
-
-  function loadCache() {
+  function loadCache(role) {
     try {
-      const raw = localStorage.getItem(CACHE_KEY);
+      let raw = localStorage.getItem(cacheKeyFor(role || state.role));
+      if (!raw && (role || state.role) === "manager") raw = localStorage.getItem(CACHE_KEY); // 舊版快取遷移（僅主管）
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.items)) return false;
       state.items = parsed.items || [];
       state.catalog = parsed.catalog || [];
-      state.promotions = parsed.promotions || [];
-      state.promoItems = parsed.promoItems || [];
-      return true;
-    } catch (e) {
-      return false;
-    }
+      const mgr = (role || state.role) === "manager";
+      state.promotions = mgr ? (parsed.promotions || []) : [];
+      state.promoItems = mgr ? (parsed.promoItems || []) : [];
+      return state.items.length > 0 || state.catalog.length > 0;
+    } catch (e) { return false; }
+  }
+  function applyServerData(data, allowEmpty){
+    if(data.role) state.role=data.role; if(data.empId) state.empId=data.empId; if(data.name) state.staff=data.name;
+    if (state.pendingQueue.length > 0 || state.isFlushing) return;
+    const incoming = data.items || [];
+    // 背景同步拿到空清單但本地有資料：視為異常，不清空（手動更新 allowEmpty 才接受）
+    if(!allowEmpty && incoming.length===0 && state.items.length>0) return;
+    state.items = incoming;
+    if((data.catalog||[]).length || allowEmpty) state.catalog = data.catalog || [];
+    state.promotions = isManager() ? (data.promotions || []) : [];
+    state.promoItems = isManager() ? (data.promoItems || []) : [];
+    saveCache(); saveIdentity();
   }
 
   function updateSyncBadge() {
@@ -806,32 +830,37 @@
     return String(val ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   }
 
-  async function loadItemsOnly() {
+  async function loadItemsOnly(allowEmpty) {
     const pinForLoad = state.pin || document.getElementById("loginPin")?.value.trim() || "";
     const empForLoad = state.empId || state.staff || document.getElementById("loginUser")?.value.trim() || "";
-    const res = await fetch(GAS_URL + "?app=expiry&pin=" + encodeURIComponent(pinForLoad) + "&empId=" + encodeURIComponent(empForLoad), { cache: "no-store" });
+    const res = await fetch(GAS_URL + "?app=expiry" + (allowEmpty?"&fresh=1":"") + "&pin=" + encodeURIComponent(pinForLoad) + "&empId=" + encodeURIComponent(empForLoad), { cache: "no-store" });
     const data = await res.json();
     if(data.status!=="ok") throw new Error(data.message||"載入失敗");
-    if(data.role) state.role=data.role; if(data.empId) state.empId=data.empId;
-    if (state.pendingQueue.length === 0 && !state.isFlushing) {
-      state.items = data.items || [];
-      state.catalog = data.catalog || [];
-      state.promotions = isManager() ? (data.promotions || []) : [];
-      state.promoItems = isManager() ? (data.promoItems || []) : [];
-      saveCache();
-    }
+    applyServerData(data, !!allowEmpty);
+  }
+  async function verifyAndLoad(user, pin){
+    const res = await fetch(GAS_URL, { method:"POST", body: JSON.stringify({action:"VERIFY_LOGIN", empId:user, pin, includeData:true}) });
+    const data = await res.json();
+    if(data.status!=="ok") { const e=new Error(data.message||"登入失敗"); e.authError=true; throw e; }
+    return data;
   }
 
   async function prefetchInBackground() {
+    if(!state.isLoggedIn) return;
+    setSyncText("背景同步中...");
     try {
       await loadItemsOnly();
-      if (state.isLoggedIn) {
-        renderAll();
-      }
-    } catch (e) {}
+      if (state.isLoggedIn) renderAll();
+      updateSyncBadge();
+    } catch (e) { setSyncText("同步失敗，顯示快取"); } // 錯誤不清空快取資料
+  }
+  function setSyncText(t){
+    const pill=document.getElementById("syncStatusPill"); if(!pill) return;
+    pill.textContent=t;
+    pill.className="text-[11px] px-2 py-1 rounded font-bold bg-amber-400 text-slate-950";
   }
 
-  function enterCalendarApp(user, pin, role, empId) {
+  function enterCalendarApp(user, pin, role, empId, alreadyFresh) {
     state.staff = user;
     state.empId = empId || user;
     state.role = role || "staff";
@@ -845,27 +874,44 @@
     applyRoleUI();
     updateSyncBadge();
     renderAll();
-
-    prefetchInBackground();
+    saveIdentity();
+    if(!alreadyFresh) prefetchInBackground();
   }
 
   async function handleLogin() {
     const user = document.getElementById("loginUser").value.trim();
     const pin = document.getElementById("loginPin").value.trim();
     if (!user) return alert("請輸入員工編號！");
+    const ident = loadIdentity();
+    // 同員編、員工身分、免 PIN 且有快取：先進畫面，背景驗證+同步（主管 PIN 不走這條，避免共用手機未驗證看到主管畫面）
+    if(!pin && ident && ident.role!=="manager" && (ident.empId===user || ident.name===user)){
+      state.role="staff"; state.empId=ident.empId; state.staff=ident.name||user; state.pin="";
+      if(loadCache("staff")){
+        enterCalendarApp(state.staff, "", "staff", state.empId, true);
+        setSyncText("背景同步中...");
+        verifyAndLoad(user, pin).then(data=>{
+          applyServerData(data,false); applyRoleUI();
+          document.getElementById("userLabel").textContent = state.staff + (isManager()?"（主管）":"（員工）");
+          renderAll(); updateSyncBadge();
+        }).catch(err=>{
+          if(err.authError){ logout(); alert(err.message); }
+          else setSyncText("同步失敗，顯示快取");
+        });
+        return;
+      }
+    }
+    // 其餘：一趟完成驗證+資料，不再驗證後又載入一次
     showLoading(true);
     try {
-      const verifyRes = await fetch(GAS_URL, { method: "POST", body: JSON.stringify({ action: "VERIFY_LOGIN", empId: user, pin }) });
-      const verifyData = await verifyRes.json();
-      if (verifyData.status !== "ok") { showLoading(false); return alert(verifyData.message || "登入失敗"); }
-      state.role = verifyData.role || "staff"; state.empId = verifyData.empId || user; state.staff = verifyData.name || user; state.pin = pin;
-      loadCache();
-      await loadItemsOnly();
+      const data = await verifyAndLoad(user, pin);
+      state.role=data.role||"staff"; state.empId=data.empId||user; state.staff=data.name||user; state.pin=pin;
+      loadCache(state.role);
+      applyServerData(data,false);
       showLoading(false);
-      enterCalendarApp(verifyData.name || user, pin, state.role, state.empId);
+      enterCalendarApp(state.staff, pin, state.role, state.empId, true);
     } catch (err) {
       showLoading(false);
-      alert("連線失敗，請確認網路與部署權限。");
+      alert(err.authError ? err.message : "連線失敗，請確認網路與部署權限。");
     }
   }
 
@@ -877,7 +923,6 @@
     document.getElementById("appView").classList.add("hidden");
     document.getElementById("userBadge").classList.add("hidden");
     document.getElementById("loginView").classList.remove("hidden");
-    prefetchInBackground();
   }
 
   // 手動按更新時：先等背景佇列寫完，再拉取最新雲端資料
@@ -887,10 +932,10 @@
       await new Promise(r => setTimeout(r, 150));
     }
     try {
-      await loadItemsOnly();
-      renderAll();
+      await loadItemsOnly(true);
+      renderAll(); updateSyncBadge();
     } catch (e) {
-      alert("讀取資料失敗，請稍後再試。");
+      alert("讀取資料失敗，畫面保留原資料，請稍後再試。");
     }
     showLoading(false);
   }
@@ -2110,8 +2155,7 @@
     }
   }
 
-  loadCache();
-  prefetchInBackground();
+  (function(){ const ident=loadIdentity(); if(ident) document.getElementById("loginUser").value=ident.empId; })();
 </script>
 </body>
 </html>
