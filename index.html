@@ -392,7 +392,7 @@
     catalog: [],
     promotions: [],
     promoItems: [],
-    todayTask: null, todayTaskOpen: false, weekdayTasks: {}, weekdaySeq: 0, weekdayPrefetchTried: false,
+    todayTask: null, todayTaskOpen: false, ttPendingDeletes: [], weekdayTasks: {}, weekdaySeq: 0, weekdayPrefetchTried: false,
     pendingQueue: [],
     isFlushing: false,
     isLoggedIn: false
@@ -1073,6 +1073,29 @@
     if(btn) btn.setAttribute("aria-expanded",state.todayTaskOpen?"true":"false");
     if(ch) ch.textContent=state.todayTaskOpen?"－":"＋";
   }
+  function ttBatchRowHtml(i,r){
+    return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate):""}">
+      <input type="date" value="${r?escapeAttr(r.expiryDate):""}" class="tt-date min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
+      <input type="number" inputmode="numeric" min="0" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="tt-qty min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
+      <button type="button" onclick="removeTtBatch(this)" aria-label="刪除此效期批次" class="min-h-[52px] rounded-lg bg-red-50 text-red-700 border-2 border-red-300 text-lg font-extrabold">✕</button>
+    </div>`;
+  }
+  function addTtBatch(i){
+    const box=document.getElementById("tt-batches-"+i); if(!box) return;
+    box.insertAdjacentHTML("beforeend",ttBatchRowHtml(i,null));
+    const rows=box.querySelectorAll(".tt-batch"); const last=rows[rows.length-1];
+    if(last) last.querySelector(".tt-date").focus();
+  }
+  function removeTtBatch(btn){
+    const row=btn.closest(".tt-batch"); if(!row) return;
+    const i=Number(row.dataset.i), saved=row.dataset.saved;
+    const t=state.todayTask, it=t&&t.items[i];
+    if(saved&&it) state.ttPendingDeletes.push({area:it.area,sku:it.sku,expiryDate:saved});
+    const box=row.parentElement;
+    if(box.querySelectorAll(".tt-batch").length<=1){
+      row.querySelector(".tt-date").value=""; row.querySelector(".tt-qty").value=""; row.dataset.saved="";
+    } else row.remove();
+  }
   function renderTodayTask(){
     const sec=document.getElementById("todayTaskSection"); if(!sec) return;
     const t=state.todayTask;
@@ -1103,18 +1126,18 @@
     info.textContent=manageMode?("主管管理星期"+wd+" 區域："+t.areas.join("、")+"。可新增／刪除下架，不用等當天；填寫效期請回今天。"):(t.date+" 星期"+wd+" 要寫區域："+t.areas.join("、")+"。逐項填有效日期與數量，沒填會紅字提醒。");
     prog.textContent=manageMode?("共 "+t.items.length+" 項"):("進度 "+t.progress.done+"/"+t.progress.total);
     if(summary) summary.textContent=manageMode?("管理星期"+wd+"・"+t.areas.join("、")+"・共"+t.items.length+"項"):(t.date+" 星期"+wd+"・"+t.areas.join("、")+"・點開填寫");
-    const rec={}; (t.records||[]).forEach(r=>rec[r.area+"|"+r.sku]=r);
+    const rec={}; (t.records||[]).forEach(r=>{(rec[r.area+"|"+r.sku]=rec[r.area+"|"+r.sku]||[]).push(r);});
     list.innerHTML=t.items.map((it,i)=>{
-      const r=rec[it.area+"|"+it.sku]; const done=r&&r.status!=="退回";
+      const rs=rec[it.area+"|"+it.sku]||[]; const done=rs.some(r=>r.status!=="退回");
+      const ret=rs.find(r=>r.status==="退回");
+      const batches=rs.length?rs:[null];
       return `<div class="border ${done?"border-emerald-200 bg-emerald-50/50":"border-red-300 bg-red-50/50"} rounded-xl p-3 space-y-2">
         <p class="text-sm"><span class="font-mono text-slate-500">${escapeHtml(it.area)} ${escapeHtml(it.sku)}</span> <span class="font-bold text-slate-900 break-words">${escapeHtml(it.itemName)}${it.unit?"（"+escapeHtml(it.unit)+"）":""}</span>
-        <span class="ml-1 text-xs font-extrabold ${done?"text-emerald-700":"text-red-700"}">${manageMode?"":(done?escapeHtml(r.status)+(r.empId?"・"+escapeHtml(r.empId):""):"未填")}</span>
-        ${r&&r.status==="退回"?`<span class="block text-xs text-red-700 font-bold">主管退回：${escapeHtml(r.returnReason||"請重新確認")}</span>`:""}</p>
+        <span class="ml-1 text-xs font-extrabold ${done?"text-emerald-700":"text-red-700"}">${manageMode?"":(done?escapeHtml(rs[0].status)+(rs[0].empId?"・"+escapeHtml(rs[0].empId):"")+(rs.length>1?"・"+rs.length+"個效期":""):"未填")}</span>
+        ${ret?`<span class="block text-xs text-red-700 font-bold">主管退回：${escapeHtml(ret.returnReason||"請重新確認")}</span>`:""}</p>
         ${isManager()?`<button type="button" onclick="deleteAreaItem(${i})" class="min-h-[44px] px-4 rounded-lg bg-red-600 text-white text-sm font-extrabold">刪除下架</button>`:""}
-        ${manageMode?"":`<div class="grid grid-cols-2 gap-2">
-          <input type="date" id="tt-date-${i}" value="${r?escapeAttr(r.expiryDate):""}" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
-          <input type="number" inputmode="numeric" min="0" id="tt-qty-${i}" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
-        </div>`}</div>`;
+        ${manageMode?"":`<div id="tt-batches-${i}" class="space-y-2">${batches.map(r=>ttBatchRowHtml(i,r)).join("")}</div>
+        <button type="button" onclick="addTtBatch(${i})" class="min-h-[48px] w-full rounded-lg border-2 border-dashed border-emerald-400 text-emerald-800 text-sm font-extrabold">＋ 新增效期批次（同品項不同效期）</button>`}</div>`;
     }).join("");
     act.innerHTML=manageMode?`<p class="w-full text-sm font-bold text-emerald-800">管理模式：新增用上方表單，刪除用每項「刪除下架」。要填效期請按「今天」。</p>`:`<button type="button" onclick="submitTodayTask()" class="flex-1 min-w-[140px] min-h-[60px] px-4 rounded-xl bg-emerald-700 text-white text-base md:text-lg font-extrabold">儲存今日任務</button>`+
       (isManager()?`<button type="button" onclick="reviewTodayTask('確認')" class="flex-1 min-w-[140px] min-h-[60px] px-4 rounded-xl bg-indigo-900 text-white text-base md:text-lg font-extrabold">主管確認</button>
@@ -1167,31 +1190,36 @@
     if(!confirm("確定刪除下架？\n"+it.area+" "+it.sku+" "+it.itemName+"\n刪除後每週不再出現，今天清單也會消失。")) return;
     if(!confirm("再次確認：真的刪除「"+it.itemName+"」？")) return;
     const keep={};
-    t.items.forEach((x,j)=>{ const d=document.getElementById("tt-date-"+j),q=document.getElementById("tt-qty-"+j); if(d||q) keep[x.area+"|"+x.sku]={d:d?d.value:"",q:q?q.value:""}; });
+    t.items.forEach((x,j)=>{ const rows=document.querySelectorAll('#tt-batches-'+j+' .tt-batch'); if(rows.length) keep[x.area+"|"+x.sku]=[...rows].map(r=>({d:r.querySelector(".tt-date").value,q:r.querySelector(".tt-qty").value})); });
     const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"DELETE_AREA_ITEM",empId:state.empId,pin:state.pin,area:it.area,sku:it.sku,itemName:it.itemName,weekday:state.todayTask&&state.todayTask.isToday===false?state.todayTask.weekday:""})});
     const data=await res.json();
     if(data.todayTask) state.todayTask=data.todayTask;
     cacheWeekdayTasks(data); saveCache();
     state.todayTaskOpen=true; renderTodayTask();
-    if(state.todayTask) state.todayTask.items.forEach((x,j)=>{ const k=keep[x.area+"|"+x.sku]; if(!k) return; const d=document.getElementById("tt-date-"+j),q=document.getElementById("tt-qty-"+j); if(d&&k.d)d.value=k.d; if(q&&k.q!=="")q.value=k.q; });
+    if(state.todayTask) state.todayTask.items.forEach((x,j)=>{ const k=keep[x.area+"|"+x.sku]; const box=document.getElementById("tt-batches-"+j); if(!k||!box) return; box.innerHTML=k.map(b=>ttBatchRowHtml(j,(b.d||b.q!=="")?{expiryDate:b.d,qty:b.q}:null)).join(""); });
     alert(data.message||(data.status==="ok"?"已刪除":"刪除失敗"));
   }
   async function submitTodayTask(){
     const t=state.todayTask; if(!t) return;
     const entries=[];
     for(let i=0;i<t.items.length;i++){
-      const d=document.getElementById("tt-date-"+i).value, q=document.getElementById("tt-qty-"+i).value;
-      if(!d&&q==="") continue;
-      if(!confirmQty(q,t.items[i].itemName+" 數量")) return;
-      entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:d,qty:q});
+      const rows=document.querySelectorAll('#tt-batches-'+i+' .tt-batch');
+      for(const row of rows){
+        const d=row.querySelector(".tt-date").value, q=row.querySelector(".tt-qty").value;
+        if(!d&&q==="") continue;
+        if(!d||q==="") return alert(t.items[i].itemName+"：效期與數量要一起填");
+        if(!confirmQty(q,t.items[i].itemName+" 數量")) return;
+        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:d,qty:q});
+      }
     }
-    if(!entries.length) return alert("請先填至少一項效期與數量");
+    if(!entries.length&&!state.ttPendingDeletes.length) return alert("請先填至少一項效期與數量");
     setSyncText("背景同步中...");
     try{
-      const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SUBMIT_TODAY_TASK",empId:state.empId,pin:state.pin,entries})});
+      const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SUBMIT_TODAY_TASK",empId:state.empId,pin:state.pin,entries,deletes:state.ttPendingDeletes})});
       const data=await res.json();
       if(data.status!=="ok") throw new Error(data.message||"儲存失敗");
       if(data.todayTask) state.todayTask=data.todayTask;
+      state.ttPendingDeletes=[];
       cacheWeekdayTasks(data); saveCache();
       renderTodayTask(); updateSyncBadge(); alert(data.message);
     }catch(e){ setSyncText("同步失敗，顯示快取"); alert(e.message); }
