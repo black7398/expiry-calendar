@@ -382,11 +382,8 @@
   }
   function saveCache() {
     try {
-      // 空資料不覆蓋既有好快取
-      if(!state.items.length && !state.catalog.length){
-        const old=localStorage.getItem(cacheKeyFor(state.role));
-        if(old && JSON.parse(old).items?.length) return;
-      }
+      // 空資料一律不寫入快取，避免員工空快取把畫面鎖死在空白
+      if(!state.items.length && !state.catalog.length) return;
       localStorage.setItem(cacheKeyFor(state.role), JSON.stringify({
         items: state.items,
         catalog: state.catalog,
@@ -403,6 +400,7 @@
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.items)) return false;
+      if(!(parsed.items||[]).length && !(parsed.catalog||[]).length){ try{localStorage.removeItem(cacheKeyFor(role || state.role));}catch(e){} return false; }
       state.items = parsed.items || [];
       state.catalog = parsed.catalog || [];
       const mgr = (role || state.role) === "manager";
@@ -414,7 +412,8 @@
   function applyServerData(data, allowEmpty){
     if(data.role) state.role=data.role; if(data.empId) state.empId=data.empId; if(data.name) state.staff=data.name;
     if (state.pendingQueue.length > 0 || state.isFlushing) return;
-    const incoming = data.items || [];
+    if(!Array.isArray(data.items)) return false; // 舊後台登入只回身分、沒帶資料：不可當成空清單
+    const incoming = data.items;
     // 背景同步拿到空清單但本地有資料：視為異常，不清空（手動更新 allowEmpty 才接受）
     if(!allowEmpty && incoming.length===0 && state.items.length>0) return;
     state.items = incoming;
@@ -422,6 +421,7 @@
     state.promotions = isManager() ? (data.promotions || []) : [];
     state.promoItems = isManager() ? (data.promoItems || []) : [];
     saveCache(); saveIdentity();
+    return true;
   }
 
   function updateSyncBadge() {
@@ -842,6 +842,14 @@
     const res = await fetch(GAS_URL, { method:"POST", body: JSON.stringify({action:"VERIFY_LOGIN", empId:user, pin, includeData:true}) });
     const data = await res.json();
     if(data.status!=="ok") { const e=new Error(data.message||"登入失敗"); e.authError=true; throw e; }
+    if(!Array.isArray(data.items) || (!data.items.length && !(data.catalog||[]).length)){
+      // 後台版本較舊、登入未帶資料時，補抓一次效期資料（員工不帶 PIN 也可讀）
+      const q=GAS_URL+"?app=expiry&fresh=1&pin="+encodeURIComponent(pin||"")+"&empId="+encodeURIComponent(data.empId||user);
+      const r2=await fetch(q,{cache:"no-store"}); const d2=await r2.json();
+      if(d2.status==="ok" && Array.isArray(d2.items)) return {...data,...d2,role:data.role||d2.role,empId:data.empId||d2.empId,name:data.name||d2.name};
+      if(Array.isArray(data.items)) return data; // 補抓也空：視為真的沒資料，不擋登入
+      const e=new Error(d2.message||"登入成功但資料載入失敗，請確認後台已更新新版"); e.authError=false; throw e;
+    }
     return data;
   }
 
