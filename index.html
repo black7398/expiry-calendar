@@ -53,9 +53,30 @@
     <!-- 主頁切換：效期月曆（主頁）／特價換牌提醒（主管管理） -->
     <div id="mainViewNav" class="flex gap-2">
       <button type="button" id="navCalendarBtn" onclick="showMainView('calendar')" class="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-indigo-900 text-white shadow">📅 效期月曆</button>
-      <button type="button" id="navPromoBtn" onclick="showMainView('promo')" class="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-white text-indigo-900 border-2 border-indigo-900">🏷️ 特價換牌提醒（主管）</button>
+      <button type="button" id="navPromoBtn" onclick="showMainView('promo')" class="hidden flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-white text-indigo-900 border-2 border-indigo-900">🏷️ 特價換牌提醒（主管）</button>
     </div>
 
+
+    <section id="todayTaskSection" class="bg-white rounded-xl shadow-sm border-2 border-emerald-300 p-3.5 md:p-4 space-y-3">
+      <div class="flex flex-wrap justify-between items-center gap-2">
+        <h2 class="text-base md:text-lg font-extrabold text-emerald-950">✅ 今日任務</h2>
+        <span id="todayTaskProgress" class="text-sm font-extrabold text-emerald-800"></span>
+      </div>
+            <div id="addAreaItemBox" class="hidden border-2 border-indigo-200 bg-indigo-50/60 rounded-xl p-3 space-y-2">
+        <p class="font-extrabold text-indigo-950">➕ 主管新增區域品項（新品加進分類）</p>
+        <div class="grid grid-cols-2 gap-2">
+          <select id="aa-area" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white"></select>
+          <input id="aa-unit" placeholder="單位 例：包" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+          <input id="aa-sku" placeholder="貨號" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+          <input id="aa-name" placeholder="品名" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+        </div>
+        <button type="button" onclick="addAreaItem()" class="w-full min-h-[52px] rounded-lg bg-indigo-900 text-white font-extrabold">新增到區域主檔</button>
+        <p class="text-xs text-slate-600">存入後每週該區域日自動出現；今天就是該區域日會立即出現在下方清單可填。</p>
+      </div>
+      <p id="todayTaskInfo" class="text-sm text-slate-600"></p>
+      <div id="todayTaskList" class="space-y-2"></div>
+      <div id="todayTaskActions" class="flex gap-2"></div>
+    </section>
     <!-- 特價換牌提醒管理（主管 PIN 登入後才進得來，員工不要動） -->
     <section id="promoView" class="hidden space-y-4">
       <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3.5 md:p-4 space-y-2.5">
@@ -358,6 +379,7 @@
     catalog: [],
     promotions: [],
     promoItems: [],
+    todayTask: null,
     pendingQueue: [],
     isFlushing: false,
     isLoggedIn: false
@@ -420,6 +442,7 @@
     if((data.catalog||[]).length || allowEmpty) state.catalog = data.catalog || [];
     state.promotions = isManager() ? (data.promotions || []) : [];
     state.promoItems = isManager() ? (data.promoItems || []) : [];
+    if(data.todayTask) state.todayTask=data.todayTask;
     saveCache(); saveIdentity();
     return true;
   }
@@ -878,7 +901,7 @@
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("appView").classList.remove("hidden");
     document.getElementById("userBadge").classList.remove("hidden");
-    document.getElementById("userLabel").textContent = user + (isManager()?"（主管）":"（員工）");
+    document.getElementById("userLabel").textContent = state.empId + (isManager()?"（主管）":"（員工）");
     applyRoleUI();
     updateSyncBadge();
     renderAll();
@@ -899,7 +922,7 @@
         setSyncText("背景同步中...");
         verifyAndLoad(user, pin).then(data=>{
           applyServerData(data,false); applyRoleUI();
-          document.getElementById("userLabel").textContent = state.staff + (isManager()?"（主管）":"（員工）");
+          document.getElementById("userLabel").textContent = state.empId + (isManager()?"（主管）":"（員工）");
           renderAll(); updateSyncBadge();
         }).catch(err=>{
           if(err.authError){ logout(); alert(err.message); }
@@ -909,17 +932,21 @@
       }
     }
     // 其餘：一趟完成驗證+資料，不再驗證後又載入一次
-    showLoading(true);
+    // 不出現登入中畫面：先進畫面（有快取顯示快取），背景驗證同步
+    state.role=pin?"manager":"staff"; state.empId=user; state.staff=user; state.pin=pin;
+    loadCache(state.role);
+    enterCalendarApp(user, pin, state.role, user, true);
+    setSyncText("背景同步中...");
     try {
       const data = await verifyAndLoad(user, pin);
       state.role=data.role||"staff"; state.empId=data.empId||user; state.staff=data.name||user; state.pin=pin;
       loadCache(state.role);
       applyServerData(data,false);
-      showLoading(false);
       enterCalendarApp(state.staff, pin, state.role, state.empId, true);
+      updateSyncBadge(); applyDeepLink();
     } catch (err) {
-      showLoading(false);
-      alert(err.authError ? err.message : "連線失敗，請確認網路與部署權限。");
+      if(err.authError){ logout(); alert(err.message); }
+      else setSyncText("同步失敗，顯示快取");
     }
   }
 
@@ -935,7 +962,7 @@
 
   // 手動按更新時：先等背景佇列寫完，再拉取最新雲端資料
   async function flushQueueAndRefresh() {
-    showLoading(true);
+    setSyncText("背景同步中...");
     while (state.pendingQueue.length > 0 || state.isFlushing) {
       await new Promise(r => setTimeout(r, 150));
     }
@@ -945,7 +972,7 @@
     } catch (e) {
       alert("讀取資料失敗，畫面保留原資料，請稍後再試。");
     }
-    showLoading(false);
+    updateSyncBadge();
   }
 
   function changeMonth(delta) {
@@ -1004,7 +1031,102 @@
     });
   }
 
+
+  function confirmQty(qty,label){
+    const q=Number(qty);
+    if(q>=1000) return confirm((label||"數量")+" 是 "+q+"，確定不是多打一個 0？");
+    return true;
+  }
+  function weeklyAnomaly(it){
+    const w=it.weeklySales, q=Number(it.qty)||0;
+    if(w===""||w==null) return q>0?"週銷未填":"";
+    if(Number(w)===0&&q>0) return "週銷 0 但有庫存";
+    if(Number(w)>Math.max(q*2,50)) return "週銷異常偏高";
+    return "";
+  }
+  function renderTodayTask(){
+    const sec=document.getElementById("todayTaskSection"); if(!sec) return;
+    const t=state.todayTask;
+    const info=document.getElementById("todayTaskInfo"), list=document.getElementById("todayTaskList"),
+      prog=document.getElementById("todayTaskProgress"), act=document.getElementById("todayTaskActions");
+    const aaBox=document.getElementById("addAreaItemBox");
+    if(aaBox){ aaBox.classList.toggle("hidden",!isManager());
+      const sel=document.getElementById("aa-area");
+      if(sel&&!sel.options.length){ [["6111","6111 蛋白質食品"],["6112","6112 醬料"],["6113","6113 配菜"],["6121","6121 冷飲"],["6122","6122 熱飲"],["6131","6131 甜點蛋糕"],["6132","6132 餅乾"],["6133","6133 糖果"],["6134","6134 甜鹹點心"],["啤酒","啤酒"],["春復活","春復活"],["冬節慶","冬節慶"]].forEach(a=>{const o=document.createElement("option");o.value=a[0];o.textContent=a[1];sel.appendChild(o);}); }
+      if(sel&&t&&t.areas&&t.areas.length&&!sel.dataset.touched) sel.value=t.areas[0];
+      if(sel) sel.onchange=()=>sel.dataset.touched="1";
+    }
+    if(!t){ info.textContent="今日任務背景同步中…"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
+    const wd=["日","一","二","三","四","五","六"][t.weekday%7];
+    if(!t.areas.length){ info.textContent=t.date+" 星期"+wd+"：今天不用填區域任務。"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
+    info.textContent=t.date+" 星期"+wd+" 要寫區域："+t.areas.join("、")+"。逐項填有效日期與數量，沒填會紅字提醒。";
+    prog.textContent="進度 "+t.progress.done+"/"+t.progress.total;
+    const rec={}; (t.records||[]).forEach(r=>rec[r.area+"|"+r.sku]=r);
+    list.innerHTML=t.items.map((it,i)=>{
+      const r=rec[it.area+"|"+it.sku]; const done=r&&r.status!=="退回";
+      return `<div class="border ${done?"border-emerald-200 bg-emerald-50/50":"border-red-300 bg-red-50/50"} rounded-xl p-3 space-y-2">
+        <p class="text-sm"><span class="font-mono text-slate-500">${escapeHtml(it.area)} ${escapeHtml(it.sku)}</span> <span class="font-bold text-slate-900 break-words">${escapeHtml(it.itemName)}${it.unit?"（"+escapeHtml(it.unit)+"）":""}</span>
+        <span class="ml-1 text-xs font-extrabold ${done?"text-emerald-700":"text-red-700"}">${done?escapeHtml(r.status)+(r.empId?"・"+escapeHtml(r.empId):""):"未填"}</span>
+        ${r&&r.status==="退回"?`<span class="block text-xs text-red-700 font-bold">主管退回：${escapeHtml(r.returnReason||"請重新確認")}</span>`:""}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="date" id="tt-date-${i}" value="${r?escapeAttr(r.expiryDate):""}" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+          <input type="number" inputmode="numeric" min="0" id="tt-qty-${i}" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+        </div></div>`;
+    }).join("");
+    act.innerHTML=`<button type="button" onclick="submitTodayTask()" class="flex-1 min-h-[52px] rounded-lg bg-emerald-700 text-white font-extrabold">儲存今日任務</button>`+
+      (isManager()?`<button type="button" onclick="reviewTodayTask('確認')" class="flex-1 min-h-[52px] rounded-lg bg-indigo-900 text-white font-extrabold">主管確認</button>
+      <button type="button" onclick="reviewTodayTask('退回')" class="flex-1 min-h-[52px] rounded-lg bg-red-50 text-red-700 border border-red-300 font-extrabold">退回重填</button>`:"")+
+      (t.missing&&t.missing.length?`<p class="w-full text-sm font-bold text-red-700">漏填 ${t.missing.length} 項：${t.missing.slice(0,8).map(m=>escapeHtml(m.sku)).join("、")}${t.missing.length>8?"…":""}</p>`:"");
+  }
+  async function addAreaItem(){
+    const area=document.getElementById("aa-area").value, sku=document.getElementById("aa-sku").value.trim(),
+      itemName=document.getElementById("aa-name").value.trim(), unit=document.getElementById("aa-unit").value.trim();
+    if(!sku||!itemName) return alert("請填貨號與品名");
+    const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"ADD_AREA_ITEM",empId:state.empId,pin:state.pin,area,sku,itemName,unit})});
+    const data=await res.json();
+    if(data.status!=="ok") return alert(data.message||"新增失敗");
+    if(data.todayTask) state.todayTask=data.todayTask;
+    document.getElementById("aa-sku").value=""; document.getElementById("aa-name").value=""; document.getElementById("aa-unit").value="";
+    renderTodayTask(); alert(data.message);
+  }
+  async function submitTodayTask(){
+    const t=state.todayTask; if(!t) return;
+    const entries=[];
+    for(let i=0;i<t.items.length;i++){
+      const d=document.getElementById("tt-date-"+i).value, q=document.getElementById("tt-qty-"+i).value;
+      if(!d&&q==="") continue;
+      if(!confirmQty(q,t.items[i].itemName+" 數量")) return;
+      entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:d,qty:q});
+    }
+    if(!entries.length) return alert("請先填至少一項效期與數量");
+    setSyncText("背景同步中...");
+    try{
+      const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SUBMIT_TODAY_TASK",empId:state.empId,pin:state.pin,entries})});
+      const data=await res.json();
+      if(data.status!=="ok") throw new Error(data.message||"儲存失敗");
+      if(data.todayTask) state.todayTask=data.todayTask;
+      renderTodayTask(); updateSyncBadge(); alert(data.message);
+    }catch(e){ setSyncText("同步失敗，顯示快取"); alert(e.message); }
+  }
+  async function reviewTodayTask(decision){
+    let reason="";
+    if(decision==="退回"){ reason=prompt("退回原因","請重新確認效期數量")||""; }
+    const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"REVIEW_TODAY_TASK",empId:state.empId,pin:state.pin,decision,reason})});
+    const data=await res.json();
+    if(data.status!=="ok") return alert(data.message||"操作失敗");
+    if(data.todayTask) state.todayTask=data.todayTask;
+    renderTodayTask(); alert(data.message);
+  }
+  function applyDeepLink(){
+    try{
+      const q=new URLSearchParams(location.search);
+      const item=q.get("item"), promo=q.get("promo");
+      if(promo&&isManager()){ showMainView("promo"); return; }
+      if(item){ const gs=document.getElementById("globalSearchInput"); if(gs){gs.value=item; handleGlobalSearch(item);} }
+    }catch(e){}
+  }
   function renderAll() {
+    renderTodayTask();
     const fifoMap = buildFifoEvaluationMap();
     renderPromoBanner();
     renderStats(fifoMap);
@@ -1344,7 +1466,7 @@
                      onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
                      placeholder="週均銷" readonly
                      class="w-16 px-1.5 py-1 text-xs border border-slate-300 rounded bg-white font-bold text-right focus:ring-2 focus:ring-amber-500 outline-none" />
-              <span class="text-[11px] text-slate-500">${it.unit}/週</span>${isManager()?`<button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-100 text-amber-900 text-xs">編輯</button>`:""}
+              <span class="text-[11px] text-slate-500">${it.unit}/週</span>${isManager()?`<button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-100 text-amber-900 text-xs">編輯</button>`:""}${weeklyAnomaly(it)?`<span class="ml-1 px-2 py-1 rounded bg-yellow-300 text-yellow-950 text-xs font-extrabold">⚠️ ${weeklyAnomaly(it)}</span>`:""}
             </div>
           </td>
           <td class="p-2.5">${renderSellThroughBadge(it, fifoMap)}</td>
@@ -1395,7 +1517,7 @@
                      onchange='saveSharedWeeklySales(${JSON.stringify({ id: it.id, sku: it.sku, itemName: it.itemName })}, this.value)'
                      placeholder="輸入" readonly
                      class="w-20 px-2 py-1 text-xs border border-amber-300 rounded bg-white font-bold text-right" />
-              <span class="text-xs text-slate-600">${it.unit}/週</span>${isManager()?`<button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-200 text-amber-950 text-xs">編輯</button>`:""}
+              <span class="text-xs text-slate-600">${it.unit}/週</span>${isManager()?`<button type="button" onclick="enableWeeklyEdit(this)" class="act-btn bg-amber-200 text-amber-950 text-xs">編輯</button>`:""}${weeklyAnomaly(it)?`<span class="ml-1 px-2 py-1 rounded bg-yellow-300 text-yellow-950 text-xs font-extrabold">⚠️ ${weeklyAnomaly(it)}</span>`:""}
             </div>
           </div>
 
@@ -1499,6 +1621,7 @@
       }
     });
 
+    if(!confirmQty(totalQty,itemName+" 總數量")) return;
     const combinedNote = locEntries.length > 0
       ? `[位置：${locEntries.join(", ")}]${extraNote ? " " + extraNote : ""}`
       : extraNote;
@@ -1617,7 +1740,7 @@
   // ===== 特價換牌提醒（主管管理）=====
   let monthlySalesRows = [];
   function showMainView(view) {
-    if(view==="promo"&&!isManager()) return alert("特價換牌僅限主管");
+    if(view==="promo"&&!isManager()){applyRoleUI();return;}
     const promo = view === "promo";
     document.querySelectorAll("#appView > *").forEach(el => {
       if (el.id === "mainViewNav") return;
@@ -1625,7 +1748,7 @@
       else el.classList.toggle("hidden", promo);
     });
     document.getElementById("navCalendarBtn").className = "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-white text-indigo-900 border-2 border-indigo-900" : "bg-indigo-900 text-white");
-    document.getElementById("navPromoBtn").className = "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-amber-600 text-white" : "bg-white text-indigo-900 border-2 border-indigo-900");
+    document.getElementById("navPromoBtn").className = (isManager()?"":"hidden ") + "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-amber-600 text-white" : "bg-white text-indigo-900 border-2 border-indigo-900");
     if (promo) renderPromoList();
   }
   function promoReminderDates(p) {
@@ -1782,7 +1905,7 @@
         unit: row.querySelector(".pi-unit").value.trim() || "包",
         weeklySales: row.querySelector(".pi-weekly").value === "" ? "" : Number(row.querySelector(".pi-weekly").value) });
     });
-    showLoading(true);
+    setSyncText("背景同步中...");
     try {
       const data = await postPromoAction({ action: "SAVE_PROMOTION",
         id: document.getElementById("promoEditId").value || undefined,
@@ -1792,17 +1915,17 @@
       await loadItemsOnly(); renderAll(); closePromoForm();
       alert(data.message || "活動已儲存");
     } catch (e) { alert(e.message); }
-    showLoading(false);
+    updateSyncBadge();
   }
   async function deletePromo(id) {
     const p = state.promotions.find(x => x.id === id);
     if (!confirm(`確定刪除活動「${p ? p.name : id}」與其全部品項？刪除後無法復原。`)) return;
     if (!confirm("再確認一次：真的要刪除這個活動？")) return;
-    showLoading(true);
+    setSyncText("背景同步中...");
     try { await postPromoAction({ action: "DELETE_PROMOTION", id });
       await loadItemsOnly(); renderAll();
     } catch (e) { alert(e.message); }
-    showLoading(false);
+    updateSyncBadge();
   }
 
   // ===== 活動 Excel 整批匯入（預覽確認才寫入；手動新增保留給臨時活動）=====
@@ -2075,7 +2198,7 @@
   }
   async function importPromotions() {
     if (!promoImportGroups.length) return;
-    showLoading(true);
+    setSyncText("背景同步中...");
     try {
       const data = await postPromoAction({ action: "IMPORT_PROMOTIONS", promotions: promoImportGroups });
       await loadItemsOnly(); renderAll();
@@ -2084,7 +2207,7 @@
       document.getElementById("promoImportFile").value = "";
       promoImportGroups = [];
     } catch (e) { alert(e.message); }
-    showLoading(false);
+    updateSyncBadge();
   }
 
   function parseMonthlySalesRows(matrix) {
