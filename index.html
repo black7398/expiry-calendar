@@ -90,6 +90,37 @@
       <div id="todayTaskActions" class="sticky bottom-2 z-20 flex flex-wrap gap-2 bg-white/95 backdrop-blur rounded-xl p-2 shadow-lg border border-emerald-200"></div>
       </div>
     </section>
+
+    <section id="taskHistorySection" data-manager-only class="hidden bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3 md:p-4 space-y-3">
+      <button type="button" onclick="toggleTaskHistory()" class="w-full min-h-[56px] flex items-center justify-between gap-2 text-left">
+        <span><span class="block text-base md:text-lg font-extrabold text-indigo-950">🗂️ 歷史紀錄查詢／匯出歸檔（主管）</span>
+        <span class="block text-sm font-bold text-slate-600">查平日效期管理誰填、數量、主管確認，匯出 Excel 歸檔</span></span>
+        <span id="taskHistoryChevron" class="text-xl font-extrabold text-indigo-800">＋</span>
+      </button>
+      <div id="taskHistoryBody" class="hidden space-y-3">
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
+          <label class="text-sm font-bold text-slate-700">開始日期<input id="th-from" type="date" class="mt-1 w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white" /></label>
+          <label class="text-sm font-bold text-slate-700">結束日期<input id="th-to" type="date" class="mt-1 w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white" /></label>
+          <label class="text-sm font-bold text-slate-700">區域<select id="th-area" class="mt-1 w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white"><option value="">全部區域</option></select></label>
+          <label class="text-sm font-bold text-slate-700">填寫員編<input id="th-emp" inputmode="numeric" placeholder="全部" class="mt-1 w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" /></label>
+          <label class="text-sm font-bold text-slate-700">狀態<select id="th-status" class="mt-1 w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white"><option value="">全部狀態</option><option value="已填">已填（待確認）</option><option value="主管已確認">主管已確認</option><option value="退回">退回</option></select></label>
+          <label class="text-sm font-bold text-slate-700">貨號／品名<input id="th-keyword" placeholder="全部" class="mt-1 w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" /></label>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="setTaskHistoryRange(0)" class="min-h-[48px] px-4 rounded-lg border border-slate-300 font-extrabold">今天</button>
+          <button type="button" onclick="setTaskHistoryRange(6)" class="min-h-[48px] px-4 rounded-lg border border-slate-300 font-extrabold">近 7 天</button>
+          <button type="button" onclick="setTaskHistoryRange(30)" class="min-h-[48px] px-4 rounded-lg border border-slate-300 font-extrabold">近 31 天</button>
+          <button type="button" onclick="setTaskHistoryMonth()" class="min-h-[48px] px-4 rounded-lg border border-slate-300 font-extrabold">本月</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="queryTaskHistory()" class="flex-1 min-w-[150px] min-h-[56px] rounded-xl bg-indigo-900 text-white text-base font-extrabold">查詢紀錄</button>
+          <button type="button" onclick="exportTaskHistoryExcel()" class="flex-1 min-w-[150px] min-h-[56px] rounded-xl bg-emerald-700 text-white text-base font-extrabold">⬇ 匯出 Excel 歸檔</button>
+        </div>
+        <p id="taskHistoryInfo" class="text-sm font-bold text-slate-600">預設近 31 天。先查詢再匯出，匯出含「明細」與「每日彙總」兩分頁。</p>
+        <div id="taskHistorySummary" class="space-y-2"></div>
+        <div id="taskHistoryList" class="space-y-2"></div>
+      </div>
+    </section>
     <!-- 特價換牌提醒管理（主管 PIN 登入後才進得來，員工不要動） -->
     <section id="promoView" class="hidden space-y-4">
       <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-300 p-3.5 md:p-4 space-y-2.5">
@@ -392,7 +423,7 @@
     catalog: [],
     promotions: [],
     promoItems: [],
-    todayTask: null, todayTaskOpen: false, ttPendingDeletes: [], weekdayTasks: {}, weekdaySeq: 0, weekdayPrefetchTried: false,
+    todayTask: null, todayTaskOpen: false, taskHistory:null, taskHistoryOpen:false, ttPendingDeletes: [], weekdayTasks: {}, weekdaySeq: 0, weekdayPrefetchTried: false,
     pendingQueue: [],
     isFlushing: false,
     isLoggedIn: false
@@ -1824,6 +1855,82 @@
     enqueueBackgroundAction({ action: "DELETE_EXPIRY", id, pin: state.pin });
   }
 
+
+  const TH_AREAS=[["6111","6111 蛋白質食品"],["6112","6112 醬料"],["6113","6113 配菜"],["6121","6121 冷飲"],["6122","6122 熱飲"],["6131","6131 甜點蛋糕"],["6132","6132 餅乾"],["6133","6133 糖果"],["6134","6134 甜鹹點心"],["啤酒","啤酒"],["春復活","春復活"],["冬節慶","冬節慶"]];
+  function thDateStr(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+  function initTaskHistory(){
+    const area=document.getElementById("th-area");
+    if(area&&area.options.length<=1) TH_AREAS.forEach(a=>{const o=document.createElement("option");o.value=a[0];o.textContent=a[1];area.appendChild(o);});
+    if(!document.getElementById("th-to").value) setTaskHistoryRange(30);
+  }
+  function toggleTaskHistory(force){
+    if(!isManager()) return;
+    state.taskHistoryOpen=typeof force==="boolean"?force:!state.taskHistoryOpen;
+    document.getElementById("taskHistoryBody").classList.toggle("hidden",!state.taskHistoryOpen);
+    document.getElementById("taskHistoryChevron").textContent=state.taskHistoryOpen?"－":"＋";
+    if(state.taskHistoryOpen) initTaskHistory();
+  }
+  function setTaskHistoryRange(days){
+    const to=new Date(), from=new Date(); from.setDate(from.getDate()-days);
+    document.getElementById("th-from").value=thDateStr(from);
+    document.getElementById("th-to").value=thDateStr(to);
+  }
+  function setTaskHistoryMonth(){
+    const now=new Date();
+    document.getElementById("th-from").value=thDateStr(new Date(now.getFullYear(),now.getMonth(),1));
+    document.getElementById("th-to").value=thDateStr(now);
+  }
+  async function queryTaskHistory(){
+    if(!isManager()) return alert("歷史紀錄查詢僅限主管");
+    initTaskHistory();
+    const info=document.getElementById("taskHistoryInfo");
+    info.textContent="查詢中…";
+    const payload={action:"QUERY_TASK_HISTORY",empId:state.empId,pin:state.pin,
+      dateFrom:document.getElementById("th-from").value,dateTo:document.getElementById("th-to").value,
+      area:document.getElementById("th-area").value,empIdFilter:document.getElementById("th-emp").value.trim(),
+      status:document.getElementById("th-status").value,keyword:document.getElementById("th-keyword").value.trim()};
+    payload.empId=state.empId; payload.filterEmpId=payload.empIdFilter; delete payload.empIdFilter;
+    try{
+      const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify(payload)});
+      const data=await res.json();
+      if(data.status!=="ok") throw new Error(data.message||"查詢失敗");
+      state.taskHistory=data;
+      renderTaskHistory();
+    }catch(e){ info.textContent="查詢失敗："+e.message+"（請確認後台已更新新版）"; }
+  }
+  function renderTaskHistory(){
+    const data=state.taskHistory, info=document.getElementById("taskHistoryInfo");
+    const sum=document.getElementById("taskHistorySummary"), list=document.getElementById("taskHistoryList");
+    if(!data){info.textContent="尚無查詢結果";sum.innerHTML="";list.innerHTML="";return;}
+    info.textContent=`${data.dateFrom} ～ ${data.dateTo}，共 ${data.total} 筆紀錄`;
+    sum.innerHTML=(data.summary||[]).map(d=>`<div class="border border-indigo-200 bg-indigo-50/60 rounded-xl p-3 text-sm">
+      <b>${escapeHtml(d.date)}</b>　${escapeHtml(d.areas)}<br>
+      共 ${d.total} 筆｜主管已確認 ${d.confirmed}｜待確認 ${d.pending}｜退回 ${d.returned}｜數量合計 ${d.qty}<br>
+      填寫員編：${escapeHtml(d.fillers||"—")}　主管員編：${escapeHtml(d.managers||"—")}</div>`).join("")||'<p class="text-sm font-bold text-slate-500">這段期間沒有紀錄</p>';
+    const recs=data.records||[];
+    list.innerHTML=recs.slice(0,300).map(r=>`<div class="border border-slate-200 rounded-xl p-3 text-sm break-words">
+      <b>${escapeHtml(r.date)}</b>　${escapeHtml(r.areaName||r.area)}　<span class="font-extrabold ${r.status==="主管已確認"?"text-emerald-700":r.status==="退回"?"text-red-700":"text-amber-700"}">${escapeHtml(r.status)}</span><br>
+      ${escapeHtml(r.sku)} ${escapeHtml(r.itemName)}<br>
+      有效日期 ${escapeHtml(r.expiryDate||"—")}｜數量 <b>${escapeHtml(r.qty)}</b>｜填寫員編 ${escapeHtml(r.empId||"—")}${r.manager?`｜主管員編 ${escapeHtml(r.manager)}`:""}${r.returnReason?`<br>退回原因：${escapeHtml(r.returnReason)}`:""}<br>
+      <span class="text-slate-500">更新時間 ${escapeHtml(r.updatedAt||"—")}</span></div>`).join("")+(recs.length>300?`<p class="text-sm font-bold text-slate-600">畫面先顯示前 300 筆，匯出 Excel 含全部 ${recs.length} 筆。</p>`:"");
+  }
+  function exportTaskHistoryExcel(){
+    if(!isManager()) return alert("歷史紀錄匯出僅限主管");
+    const data=state.taskHistory;
+    if(!data||!(data.records||[]).length) return alert("請先查詢到紀錄，再匯出歸檔");
+    if(typeof XLSX==="undefined") return alert("Excel 元件未載入，請確認網路後重新整理再試");
+    const detail=[["日期","區域代碼","區域名稱","貨號","品名","有效日期","數量","填寫員編","狀態","主管員編","更新時間","退回原因"],
+      ...data.records.map(r=>[r.date,r.area,r.areaName,r.sku,r.itemName,r.expiryDate,r.qty,r.empId,r.status,r.manager,r.updatedAt,r.returnReason])];
+    const summary=[["日期","區域","總筆數","主管已確認","待確認","退回","數量合計","填寫員編","主管員編"],
+      ...(data.summary||[]).map(d=>[d.date,d.areas,d.total,d.confirmed,d.pending,d.returned,d.qty,d.fillers,d.managers])];
+    const wb=XLSX.utils.book_new();
+    const ws1=XLSX.utils.aoa_to_sheet(detail); ws1["!cols"]=[12,10,18,16,42,12,8,12,14,12,20,20].map(w=>({wch:w})); ws1["!autofilter"]={ref:ws1["!ref"]};
+    const ws2=XLSX.utils.aoa_to_sheet(summary); ws2["!cols"]=[12,28,10,14,10,8,12,20,20].map(w=>({wch:w})); ws2["!autofilter"]={ref:ws2["!ref"]};
+    XLSX.utils.book_append_sheet(wb,ws1,"明細");
+    XLSX.utils.book_append_sheet(wb,ws2,"每日彙總");
+    XLSX.writeFile(wb,`效期管理歷史紀錄_${data.dateFrom}_${data.dateTo}.xlsx`);
+  }
+
   function exportCSV() {
     if (state.items.length === 0) return alert("目前無效期資料可匯出！");
     const fifoMap = buildFifoEvaluationMap();
@@ -1865,6 +1972,7 @@
       if (el.id === "promoView") el.classList.toggle("hidden", !promo);
       else el.classList.toggle("hidden", promo);
     });
+    document.querySelectorAll("[data-manager-only]").forEach(el=>el.classList.toggle("hidden",!isManager()||promo));
     document.getElementById("navCalendarBtn").className = "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-white text-indigo-900 border-2 border-indigo-900" : "bg-indigo-900 text-white");
     document.getElementById("navPromoBtn").className = (isManager()?"":"hidden ") + "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-amber-600 text-white" : "bg-white text-indigo-900 border-2 border-indigo-900");
     if (promo) renderPromoList();
