@@ -1106,7 +1106,9 @@
     if(ch) ch.textContent=state.todayTaskOpen?"－":"＋";
   }
   function ttBatchRowHtml(i,r){
-    return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate):""}">
+    const noStock=r&&Number(r.qty)===0&&!r.expiryDate;
+    return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate||""):""}" data-has-saved="${r?"1":""}">
+      ${noStock?'<p class="col-span-3 text-sm font-extrabold text-slate-700">無庫存（數量 0，不用選日期）</p>':""}
       <input type="date" value="${r?escapeAttr(r.expiryDate):""}" class="tt-date min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
       <input type="number" inputmode="numeric" min="0" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="tt-qty min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
       <button type="button" onclick="removeTtBatch(this)" aria-label="刪除此效期批次" class="min-h-[52px] rounded-lg bg-red-50 text-red-700 border-2 border-red-300 text-lg font-extrabold">✕</button>
@@ -1120,12 +1122,13 @@
   }
   function removeTtBatch(btn){
     const row=btn.closest(".tt-batch"); if(!row) return;
-    const i=Number(row.dataset.i), saved=row.dataset.saved;
+    const i=Number(row.dataset.i), saved=row.dataset.saved, hasSaved=row.dataset.hasSaved==="1";
     const t=state.todayTask, it=t&&t.items[i];
-    if(saved&&it) state.ttPendingDeletes.push({area:it.area,sku:it.sku,expiryDate:saved});
+    if(hasSaved&&it) state.ttPendingDeletes.push({area:it.area,sku:it.sku,expiryDate:saved||""});
     const box=row.parentElement;
     if(box.querySelectorAll(".tt-batch").length<=1){
-      row.querySelector(".tt-date").value=""; row.querySelector(".tt-qty").value=""; row.dataset.saved="";
+      row.querySelector(".tt-date").value=""; row.querySelector(".tt-qty").value=""; row.dataset.saved=""; row.dataset.hasSaved="";
+      const note=row.querySelector("p"); if(note) note.remove();
     } else row.remove();
   }
   function renderTodayTask(){
@@ -1155,7 +1158,7 @@
     const wd=["日","一","二","三","四","五","六"][t.weekday%7];
     if(!t.areas.length){ info.textContent=t.date+" 星期"+wd+"：今天不用填區域任務。"; if(summary)summary.textContent=t.date+" 星期"+wd+"・今天不用填"; list.innerHTML=""; prog.textContent=""; act.innerHTML=""; return; }
     const manageMode=isManager()&&t.isToday===false;
-    info.textContent=manageMode?("主管管理星期"+wd+" 區域："+t.areas.join("、")+"。可新增／刪除下架，不用等當天；填寫效期請回今天。"):(t.date+" 星期"+wd+" 要寫區域："+t.areas.join("、")+"。逐項填有效日期與數量，沒填會紅字提醒。");
+    info.textContent=manageMode?("主管管理星期"+wd+" 區域："+t.areas.join("、")+"。可新增／刪除下架，不用等當天；填寫效期請回今天。"):(t.date+" 星期"+wd+" 要寫區域："+t.areas.join("、")+"。逐項填有效日期與數量；沒有庫存填數量 0，不用選日期。沒填會紅字提醒。");
     prog.textContent=manageMode?("共 "+t.items.length+" 項"):("進度 "+t.progress.done+"/"+t.progress.total);
     if(summary) summary.textContent=manageMode?("管理星期"+wd+"・"+t.areas.join("、")+"・共"+t.items.length+"項"):(t.date+" 星期"+wd+"・"+t.areas.join("、")+"・點開填寫");
     const rec={}; (t.records||[]).forEach(r=>{(rec[r.area+"|"+r.sku]=rec[r.area+"|"+r.sku]||[]).push(r);});
@@ -1165,7 +1168,7 @@
       const batches=rs.length?rs:[null];
       return `<div class="border ${done?"border-emerald-200 bg-emerald-50/50":"border-red-300 bg-red-50/50"} rounded-xl p-3 space-y-2">
         <p class="text-sm"><span class="font-mono text-slate-500">${escapeHtml(it.area)} ${escapeHtml(it.sku)}</span> <span class="font-bold text-slate-900 break-words">${escapeHtml(it.itemName)}${it.unit?"（"+escapeHtml(it.unit)+"）":""}</span>
-        <span class="ml-1 text-xs font-extrabold ${done?"text-emerald-700":"text-red-700"}">${manageMode?"":(done?escapeHtml(rs[0].status)+(rs[0].empId?"・"+escapeHtml(rs[0].empId):"")+(rs.length>1?"・"+rs.length+"個效期":""):"未填")}</span>
+        <span class="ml-1 text-xs font-extrabold ${done?"text-emerald-700":"text-red-700"}">${manageMode?"":(done?escapeHtml(rs[0].status)+(rs.some(r=>Number(r.qty)===0&&!r.expiryDate)?"・無庫存":"")+(rs[0].empId?"・"+escapeHtml(rs[0].empId):"")+(rs.length>1?"・"+rs.length+"個效期":""):"未填")}</span>
         ${ret?`<span class="block text-xs text-red-700 font-bold">主管退回：${escapeHtml(ret.returnReason||"請重新確認")}</span>`:""}</p>
         ${isManager()?`<button type="button" onclick="deleteAreaItem(${i})" class="min-h-[44px] px-4 rounded-lg bg-red-600 text-white text-sm font-extrabold">刪除下架</button>`:""}
         ${manageMode?"":`<div id="tt-batches-${i}" class="space-y-2">${batches.map(r=>ttBatchRowHtml(i,r)).join("")}</div>
@@ -1236,15 +1239,23 @@
     const entries=[];
     for(let i=0;i<t.items.length;i++){
       const rows=document.querySelectorAll('#tt-batches-'+i+' .tt-batch');
+      const filled=[];
       for(const row of rows){
         const d=row.querySelector(".tt-date").value, q=row.querySelector(".tt-qty").value;
         if(!d&&q==="") continue;
-        if(!d||q==="") return alert(t.items[i].itemName+"：效期與數量要一起填");
-        if(!confirmQty(q,t.items[i].itemName+" 數量")) return;
-        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:d,qty:q});
+        if(q==="") return alert(t.items[i].itemName+"：請填數量；沒有庫存填 0，不用選日期");
+        if(Number(q)<0||isNaN(Number(q))) return alert(t.items[i].itemName+"：數量不能小於 0");
+        if(Number(q)>0&&!d) return alert(t.items[i].itemName+"：有數量要選有效日期；沒有庫存填 0 就不用選日期");
+        filled.push({d,q});
+      }
+      const zeroRows=filled.filter(x=>Number(x.q)===0);
+      if(zeroRows.length&&filled.length>1) return alert(t.items[i].itemName+"：數量 0 是無庫存，不能跟其他效期批次一起填；請只留一列 0，或刪掉 0 那列");
+      for(const x of filled){
+        if(!confirmQty(x.q,t.items[i].itemName+" 數量")) return;
+        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:Number(x.q)===0?"":x.d,qty:x.q});
       }
     }
-    if(!entries.length&&!state.ttPendingDeletes.length) return alert("請先填至少一項效期與數量");
+    if(!entries.length&&!state.ttPendingDeletes.length) return alert("請先填至少一項；沒有庫存填數量 0，不用選日期");
     setSyncText("背景同步中...");
     try{
       const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SUBMIT_TODAY_TASK",empId:state.empId,pin:state.pin,entries,deletes:state.ttPendingDeletes})});
@@ -1915,7 +1926,7 @@
     list.innerHTML=recs.slice(0,300).map(r=>`<div class="border border-slate-200 rounded-xl p-3 text-sm break-words">
       <b>${escapeHtml(r.date)}</b>　${escapeHtml(r.areaName||r.area)}　<span class="font-extrabold ${r.status==="主管已確認"?"text-emerald-700":r.status==="退回"?"text-red-700":"text-amber-700"}">${escapeHtml(r.status)}</span><br>
       ${escapeHtml(r.sku)} ${escapeHtml(r.itemName)}<br>
-      有效日期 ${escapeHtml(r.expiryDate||"—")}｜數量 <b>${escapeHtml(r.qty)}</b>｜填寫員編 ${escapeHtml(r.empId||"—")}${r.manager?`｜主管員編 ${escapeHtml(r.manager)}`:""}${r.returnReason?`<br>退回原因：${escapeHtml(r.returnReason)}`:""}${r.signDate?`<br>補簽日期：${escapeHtml(r.signDate)}`:""}<br>
+      ${Number(r.qty)===0&&!r.expiryDate?'<span class="font-extrabold text-slate-700">無庫存</span>｜數量 <b>0</b>':`有效日期 ${escapeHtml(r.expiryDate||"—")}｜數量 <b>${escapeHtml(r.qty)}</b>`}｜填寫員編 ${escapeHtml(r.empId||"—")}${r.manager?`｜主管員編 ${escapeHtml(r.manager)}`:""}${r.returnReason?`<br>退回原因：${escapeHtml(r.returnReason)}`:""}${r.signDate?`<br>補簽日期：${escapeHtml(r.signDate)}`:""}<br>
       <span class="text-slate-500">更新時間 ${escapeHtml(r.updatedAt||"—")}</span></div>`).join("")+(recs.length>300?`<p class="text-sm font-bold text-slate-600">畫面先顯示前 300 筆，匯出 Excel 含全部 ${recs.length} 筆。</p>`:"");
   }
   function queryPendingSign(){
@@ -1943,7 +1954,7 @@
     if(!data||!(data.records||[]).length) return alert("請先查詢到紀錄，再匯出歸檔");
     if(typeof XLSX==="undefined") return alert("Excel 元件未載入，請確認網路後重新整理再試");
     const detail=[["日期","區域代碼","區域名稱","貨號","品名","有效日期","數量","填寫員編","狀態","主管員編","更新時間","退回原因","補簽日期"],
-      ...data.records.map(r=>[r.date,r.area,r.areaName,r.sku,r.itemName,r.expiryDate,r.qty,r.empId,r.status,r.manager,r.updatedAt,r.returnReason,r.signDate||""])];
+      ...data.records.map(r=>[r.date,r.area,r.areaName,r.sku,r.itemName,(Number(r.qty)===0&&!r.expiryDate?"無庫存":r.expiryDate),r.qty,r.empId,r.status,r.manager,r.updatedAt,r.returnReason,r.signDate||""])];
     const summary=[["日期","區域","總筆數","主管已確認","待確認簽核","待確認","退回","數量合計","填寫員編","主管員編","補簽日期"],
       ...(data.summary||[]).map(d=>[d.date,d.areas,d.total,d.confirmed,(d.pendingSign!=null?d.pendingSign:(d.pending||0)+(d.returned||0)),d.pending,d.returned,d.qty,d.fillers,d.managers,d.signDates||""])];
     const wb=XLSX.utils.book_new();
