@@ -53,6 +53,7 @@
     <!-- 主頁切換：效期月曆（主頁）／特價換牌提醒（主管管理） -->
     <div id="mainViewNav" class="flex gap-2">
       <button type="button" id="navCalendarBtn" onclick="showMainView('calendar')" class="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-indigo-900 text-white shadow">📅 效期月曆</button>
+      <button type="button" id="navLocationBtn" onclick="showMainView('location')" class="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-white text-indigo-900 border-2 border-indigo-900">▦ 位置登記</button>
       <button type="button" id="navPromoBtn" onclick="showMainView('promo')" class="hidden flex-1 min-h-[48px] rounded-xl font-extrabold text-sm bg-white text-indigo-900 border-2 border-indigo-900">🏷️ 特價換牌提醒（主管）</button>
     </div>
 
@@ -190,6 +191,16 @@
     </section>
 
 
+    <section id="locationView" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border-2 border-blue-300 p-3 md:p-4 space-y-3">
+        <h2 class="text-base md:text-lg font-extrabold text-blue-950">▦ 位置登記（掃藍色位置 QR）</h2>
+        <p class="text-sm text-slate-600">選位置編號，再選門／格／層，登記品項效期數量，存後同步效期月曆。數量 0＝無庫存不用日期。</p>
+        <div class="flex flex-wrap gap-2" id="locZoneBtns"></div>
+        <input id="locSearch" type="search" placeholder="搜尋編號 例：12、SBUF001、BIS06" oninput="renderLocations()" class="w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+        <div id="locGrid" class="grid grid-cols-4 md:grid-cols-8 gap-2"></div>
+      </div>
+      <div id="locDetail" class="bg-white rounded-xl shadow-sm border-2 border-blue-300 p-3 md:p-4 space-y-3"></div>
+    </section>
     <!-- 跨月搜尋：查產品效期有沒有登錄 -->
     <div class="bg-white p-3 md:p-4 rounded-xl shadow-sm border-2 border-indigo-200 space-y-1.5">
       <label for="globalSearchInput" class="block text-sm font-extrabold text-indigo-950">🔍 跨月搜尋效期（輸入貨號或品名，查全部月份）</label>
@@ -424,7 +435,7 @@
     catalog: [],
     promotions: [],
     promoItems: [],
-    todayTask: null, todayTaskOpen: false, taskHistory:null, taskHistoryOpen:false, ttPendingDeletes: [], weekdayTasks: {}, weekdaySeq: 0, weekdayPrefetchTried: false,
+    locations: [], locZone:"超市", selectedLoc:"", todayTask: null, todayTaskOpen: false, taskHistory:null, taskHistoryOpen:false, ttPendingDeletes: [], weekdayTasks: {}, weekdaySeq: 0, weekdayPrefetchTried: false,
     pendingQueue: [],
     isFlushing: false,
     isLoggedIn: false
@@ -456,7 +467,7 @@
         catalog: state.catalog,
         promotions: isManager() ? state.promotions : [],
         promoItems: isManager() ? state.promoItems : [],
-        weekdayTasks: isManager() ? state.weekdayTasks : {},
+        weekdayTasks: isManager() ? state.weekdayTasks : {}, locations: state.locations,
         savedAt: Date.now()
       }));
     } catch (e) {}
@@ -474,7 +485,7 @@
       const mgr = (role || state.role) === "manager";
       state.promotions = mgr ? (parsed.promotions || []) : [];
       state.promoItems = mgr ? (parsed.promoItems || []) : [];
-      state.weekdayTasks = mgr ? (parsed.weekdayTasks || {}) : {};
+      state.weekdayTasks = mgr ? (parsed.weekdayTasks || {}) : {}; state.locations = parsed.locations || [];
       if(mgr && state.weekdayTasks.today) state.todayTask = state.weekdayTasks.today;
       return state.items.length > 0 || state.catalog.length > 0;
     } catch (e) { return false; }
@@ -496,6 +507,7 @@
     state.promotions = isManager() ? (data.promotions || []) : [];
     state.promoItems = isManager() ? (data.promoItems || []) : [];
     if(data.todayTask) state.todayTask=data.todayTask;
+    if(Array.isArray(data.locations)) state.locations=data.locations;
     cacheWeekdayTasks(data);
     saveCache(); saveIdentity();
     return true;
@@ -1105,10 +1117,16 @@
     if(btn) btn.setAttribute("aria-expanded",state.todayTaskOpen?"true":"false");
     if(ch) ch.textContent=state.todayTaskOpen?"－":"＋";
   }
+  function locOptionsHtml(sel){
+    const list=(state.locations||[]).filter(l=>l.enabled!==false);
+    return `<option value="">選貨架編號</option>`+list.map(l=>`<option value="${escapeAttr(l.code)}" ${String(sel||"")===String(l.code)?"selected":""}>${escapeHtml(l.zone)} ${escapeHtml(l.name||l.code)}</option>`).join("");
+  }
   function ttBatchRowHtml(i,r){
     const noStock=r&&Number(r.qty)===0&&!r.expiryDate;
-    return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate||""):""}" data-has-saved="${r?"1":""}">
+    return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate||""):""}" data-has-saved="${r?"1":""}" data-saved-loc="${r?escapeAttr(r.location||""):""}" data-saved-slot="${r?escapeAttr(r.slot||""):""}">
       ${noStock?'<p class="col-span-3 text-sm font-extrabold text-slate-700">無庫存（數量 0，不用選日期）</p>':""}
+      <select class="tt-loc col-span-2 min-h-[52px] px-3 border border-blue-300 rounded-lg text-base bg-blue-50 min-w-0">${locOptionsHtml(r?r.location:"")}</select>
+      <input type="text" value="${r?escapeAttr(r.slot||""):""}" placeholder="門/格/層 例:左門第3層" class="tt-slot min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
       <input type="date" value="${r?escapeAttr(r.expiryDate):""}" class="tt-date min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
       <input type="number" inputmode="numeric" min="0" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="tt-qty min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
       <button type="button" onclick="removeTtBatch(this)" aria-label="刪除此效期批次" class="min-h-[52px] rounded-lg bg-red-50 text-red-700 border-2 border-red-300 text-lg font-extrabold">✕</button>
@@ -1124,7 +1142,7 @@
     const row=btn.closest(".tt-batch"); if(!row) return;
     const i=Number(row.dataset.i), saved=row.dataset.saved, hasSaved=row.dataset.hasSaved==="1";
     const t=state.todayTask, it=t&&t.items[i];
-    if(hasSaved&&it) state.ttPendingDeletes.push({area:it.area,sku:it.sku,expiryDate:saved||""});
+    if(hasSaved&&it) state.ttPendingDeletes.push({area:it.area,sku:it.sku,expiryDate:saved||"",location:row.dataset.savedLoc||"",slot:row.dataset.savedSlot||""});
     const box=row.parentElement;
     if(box.querySelectorAll(".tt-batch").length<=1){
       row.querySelector(".tt-date").value=""; row.querySelector(".tt-qty").value=""; row.dataset.saved=""; row.dataset.hasSaved="";
@@ -1246,13 +1264,13 @@
         if(q==="") return alert(t.items[i].itemName+"：請填數量；沒有庫存填 0，不用選日期");
         if(Number(q)<0||isNaN(Number(q))) return alert(t.items[i].itemName+"：數量不能小於 0");
         if(Number(q)>0&&!d) return alert(t.items[i].itemName+"：有數量要選有效日期；沒有庫存填 0 就不用選日期");
-        filled.push({d,q});
+        filled.push({d,q,loc:row.querySelector(".tt-loc")?row.querySelector(".tt-loc").value:"",slot:row.querySelector(".tt-slot")?row.querySelector(".tt-slot").value.trim():""});
       }
       const zeroRows=filled.filter(x=>Number(x.q)===0);
       if(zeroRows.length&&filled.length>1) return alert(t.items[i].itemName+"：數量 0 是無庫存，不能跟其他效期批次一起填；請只留一列 0，或刪掉 0 那列");
       for(const x of filled){
         if(!confirmQty(x.q,t.items[i].itemName+" 數量")) return;
-        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:Number(x.q)===0?"":x.d,qty:x.q});
+        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:Number(x.q)===0?"":x.d,qty:x.q,location:x.loc,slot:x.slot});
       }
     }
     if(!entries.length&&!state.ttPendingDeletes.length) return alert("請先填至少一項；沒有庫存填數量 0，不用選日期");
@@ -1264,7 +1282,7 @@
       if(data.todayTask) state.todayTask=data.todayTask;
       state.ttPendingDeletes=[];
       cacheWeekdayTasks(data); saveCache();
-      renderTodayTask(); updateSyncBadge(); alert(data.message);
+      renderTodayTask(); updateSyncBadge(); alert(data.message); prefetchInBackground();
     }catch(e){ setSyncText("同步失敗，顯示快取"); alert(e.message); }
   }
   async function reviewTodayTask(decision){
@@ -1280,13 +1298,14 @@
   function applyDeepLink(){
     try{
       const q=new URLSearchParams(location.search);
-      const item=q.get("item"), promo=q.get("promo");
+      const item=q.get("item"), promo=q.get("promo"), loc=q.get("loc");
+      if(loc){ let code=decodeURIComponent(loc); if(/^SFM-/i.test(code))code=code.replace(/^SFM-0*/i,""); const hit=(state.locations||[]).find(x=>String(x.code).toLowerCase()===code.toLowerCase()); showMainView("location"); if(hit)selectLocation(hit.code); else {state.selectedLoc=code; const ls=document.getElementById("locSearch"); if(ls)ls.value=code; renderLocations();} return; }
       if(promo&&isManager()){ showMainView("promo"); return; }
       if(item){ const gs=document.getElementById("globalSearchInput"); if(gs){gs.value=item; handleGlobalSearch(item);} }
     }catch(e){}
   }
   function renderAll() {
-    renderTodayTask();
+    renderTodayTask(); renderLocations();
     if(state.isLoggedIn) prefetchWeekdayTasks();
     const fifoMap = buildFifoEvaluationMap();
     renderPromoBanner();
@@ -1684,6 +1703,7 @@
 
           <div>${renderSellThroughBadge(it, fifoMap)}</div>
 
+          ${it.location ? `<div class="text-xs font-extrabold text-blue-800 bg-blue-50 px-2.5 py-1.5 rounded border border-blue-200">▦ 位置 ${escapeHtml(it.location)} ${escapeHtml(it.slot||"")}</div>` : ""}
           ${it.note ? `<div class="text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">${it.note}</div>` : ""}
 
           <div class="flex flex-wrap items-center justify-end gap-2 pt-1 text-sm font-bold">
@@ -2000,16 +2020,94 @@
   let monthlySalesRows = [];
   function showMainView(view) {
     if(view==="promo"&&!isManager()){applyRoleUI();return;}
-    const promo = view === "promo";
     document.querySelectorAll("#appView > *").forEach(el => {
       if (el.id === "mainViewNav") return;
-      if (el.id === "promoView") el.classList.toggle("hidden", !promo);
-      else el.classList.toggle("hidden", promo);
+      if (view==="promo") el.classList.toggle("hidden", el.id!=="promoView");
+      else if (view==="location") el.classList.toggle("hidden", el.id!=="locationView");
+      else el.classList.toggle("hidden", el.id==="promoView"||el.id==="locationView");
     });
-    document.querySelectorAll("[data-manager-only]").forEach(el=>el.classList.toggle("hidden",!isManager()||promo));
-    document.getElementById("navCalendarBtn").className = "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-white text-indigo-900 border-2 border-indigo-900" : "bg-indigo-900 text-white");
-    document.getElementById("navPromoBtn").className = (isManager()?"":"hidden ") + "flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow " + (promo ? "bg-amber-600 text-white" : "bg-white text-indigo-900 border-2 border-indigo-900");
-    if (promo) renderPromoList();
+    document.querySelectorAll("[data-manager-only]").forEach(el=>el.classList.toggle("hidden",!isManager()||view!=="calendar"));
+    const base="flex-1 min-h-[48px] rounded-xl font-extrabold text-sm shadow ";
+    document.getElementById("navCalendarBtn").className=base+(view==="calendar"?"bg-indigo-900 text-white":"bg-white text-indigo-900 border-2 border-indigo-900");
+    document.getElementById("navLocationBtn").className=base+(view==="location"?"bg-blue-700 text-white":"bg-white text-indigo-900 border-2 border-indigo-900");
+    document.getElementById("navPromoBtn").className=(isManager()?"":"hidden ")+base+(view==="promo"?"bg-amber-600 text-white":"bg-white text-indigo-900 border-2 border-indigo-900");
+    if (view==="promo") renderPromoList();
+    if (view==="location") renderLocations();
+  }
+  const LOC_TYPES={shelf:"貨架",pallet:"棧板",chest:"臥櫃冰箱",upright2:"立式雙門",upright4:"立式四門",chest_shelf:"臥櫃＋層架",shelf_counter:"層架＋收銀櫃檯",counter:"收銀櫃檯",drink_fridge:"飲料冰箱",retired:"已撤除"};
+  function locSlotOptions(l){
+    const out=[];
+    if(!l) return out;
+    if(l.fixedDoor){ for(let i=1;i<=(l.levels||5);i++)out.push(l.fixedDoor+"第"+i+"層"); return out; }
+    if(l.type==="chest"){ for(let i=1;i<=(l.grids||5);i++)out.push("第"+i+"格"); }
+    else if(l.type==="upright2"){ ["左門","右門"].forEach(d=>{for(let i=1;i<=(l.levels||5);i++)out.push(d+"第"+i+"層");}); }
+    else if(l.type==="upright4"||l.type==="drink_fridge"){ const doors=l.doors||(l.type==="upright4"?4:1); for(let d=1;d<=doors;d++)for(let i=1;i<=(l.levels||5);i++)out.push("第"+d+"門第"+i+"層"); }
+    else if(l.type==="chest_shelf"){ for(let i=1;i<=(l.grids||5);i++)out.push("臥櫃第"+i+"格"); for(let i=1;i<=(l.levels||5);i++)out.push("層架第"+i+"層"); }
+    else if(l.type==="shelf_counter"){ for(let i=1;i<=(l.levels||5);i++)out.push("層架第"+i+"層"); out.push("收銀櫃檯"); }
+    else if(l.type==="counter"){ out.push("收銀櫃檯"); }
+    else { for(let i=1;i<=(l.levels||5);i++)out.push("第"+i+"層"+(i===Math.ceil((l.levels||5)/2)?"（中間先賣）":"")); }
+    return out;
+  }
+  function renderLocations(){
+    const zb=document.getElementById("locZoneBtns"), grid=document.getElementById("locGrid");
+    if(!zb||!grid) return;
+    zb.innerHTML=["超市","倉庫","小站","餐廳"].map(z=>`<button type="button" onclick="state.locZone='${z}';renderLocations()" class="min-h-[48px] px-5 rounded-xl font-extrabold ${state.locZone===z?"bg-blue-700 text-white":"bg-white border-2 border-blue-300 text-blue-900"}">${z}</button>`).join("");
+    const q=(document.getElementById("locSearch").value||"").trim().toLowerCase();
+    const list=(state.locations||[]).filter(l=>q?(String(l.code)+" "+l.name).toLowerCase().includes(q):l.zone===state.locZone);
+    grid.innerHTML=list.length?list.map(l=>`<button type="button" onclick="selectLocation('${escapeAttr(l.code)}')" class="min-h-[56px] rounded-xl border-2 px-1 font-extrabold ${state.selectedLoc===l.code?"bg-blue-700 text-white border-blue-700":l.enabled===false?"bg-slate-100 text-slate-400 border-slate-200":"bg-blue-50 text-blue-950 border-blue-200"}"><span class="block text-base">${escapeHtml(l.name||l.code)}</span><span class="block text-[11px] font-bold">${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}</span></button>`).join(""):'<p class="col-span-full text-slate-500 font-bold">尚無位置資料，請先同步；主管後台可調整型態。</p>';
+    renderLocDetail();
+  }
+  function selectLocation(code){ state.selectedLoc=code; const l=(state.locations||[]).find(x=>x.code===code); if(l)state.locZone=l.zone; renderLocations(); document.getElementById("locDetail").scrollIntoView({behavior:"smooth",block:"start"}); }
+  function renderLocDetail(){
+    const box=document.getElementById("locDetail"); if(!box)return;
+    const l=(state.locations||[]).find(x=>x.code===state.selectedLoc);
+    if(!l){box.innerHTML='<p class="font-bold text-slate-600">點上方編號開始登記。</p>';return;}
+    const slots=locSlotOptions(l);
+    const here=(state.items||[]).filter(it=>String(it.location||"")===String(l.code));
+    box.innerHTML=`
+      <h3 class="text-lg font-extrabold text-blue-950">位置 ${escapeHtml(l.name||l.code)}・${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.linked?"・與 "+escapeHtml(l.linked)+" 同台":""}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}</h3>
+      ${here.length?`<div class="space-y-1">${here.map(it=>`<p class="text-sm bg-blue-50 rounded-lg px-3 py-2"><b>${escapeHtml(it.slot||"")}</b> ${escapeHtml(it.sku)} ${escapeHtml(it.itemName)}｜${escapeHtml(it.expiryDate||"無庫存")}｜數量 ${escapeHtml(it.qty)}</p>`).join("")}</div>`:'<p class="text-sm text-slate-500">此位置尚無登記批次。</p>'}
+      <div class="grid grid-cols-2 gap-2">
+        <select id="locSlot" class="col-span-2 min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white">${slots.map(x=>`<option>${escapeHtml(x)}</option>`).join("")}</select>
+        <input id="locSku" placeholder="貨號" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" oninput="locLookup(this.value)" />
+        <input id="locName" placeholder="品名" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+        <input id="locDate" type="date" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+        <input id="locQty" type="number" inputmode="numeric" min="0" placeholder="數量（0無庫存）" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+      </div>
+      <button type="button" onclick="saveLocationEntry()" class="w-full min-h-[56px] rounded-xl bg-blue-700 text-white font-extrabold">儲存位置登記（同步月曆）</button>
+      ${isManager()?`<div class="border-t pt-3 space-y-2"><p class="font-extrabold text-slate-800">主管後台調整（員工不能改）</p>
+        <div class="grid grid-cols-2 gap-2">
+          <select id="locType" class="min-h-[52px] px-3 border rounded-lg bg-white">${Object.keys(LOC_TYPES).map(k=>`<option value="${k}" ${l.type===k?"selected":""}>${LOC_TYPES[k]}</option>`).join("")}</select>
+          <input id="locNameEdit" value="${escapeAttr(l.name||l.code)}" placeholder="顯示名稱" class="min-h-[52px] px-3 border rounded-lg" />
+          <label class="text-sm font-bold">層數<input id="locLevels" type="number" min="1" max="20" value="${l.levels||5}" class="w-full min-h-[52px] px-3 border rounded-lg" /></label>
+          <label class="text-sm font-bold">格數<input id="locGrids" type="number" min="1" max="30" value="${l.grids||5}" class="w-full min-h-[52px] px-3 border rounded-lg" /></label>
+          <label class="text-sm font-bold">門數<input id="locDoors" type="number" min="1" max="4" value="${l.doors||""}" class="w-full min-h-[52px] px-3 border rounded-lg" /></label>
+          <input id="locLinked" value="${escapeAttr(l.linked||"")}" placeholder="同台編號" class="min-h-[52px] px-3 border rounded-lg" />
+          <input id="locFixedDoor" value="${escapeAttr(l.fixedDoor||"")}" placeholder="固定門別 左門/右門" class="min-h-[52px] px-3 border rounded-lg" />
+          <label class="flex items-center gap-2 font-bold"><input id="locEnabled" type="checkbox" ${l.enabled!==false?"checked":""} class="w-6 h-6" />啟用</label>
+        </div>
+        <button type="button" onclick="saveLocationSetting()" class="w-full min-h-[52px] rounded-xl bg-slate-900 text-white font-extrabold">儲存位置設定</button></div>`:""}`;
+  }
+  function locLookup(v){
+    const q=String(v||"").trim().toLowerCase(); if(q.length<2)return;
+    const hit=(state.catalog||[]).concat(state.items||[]).find(x=>String(x.sku||"").toLowerCase()===q)||(state.catalog||[]).find(x=>String(x.itemName||"").toLowerCase().includes(q));
+    if(hit){document.getElementById("locSku").value=hit.sku||"";document.getElementById("locName").value=hit.itemName||"";}
+  }
+  async function saveLocationEntry(){
+    const l=(state.locations||[]).find(x=>x.code===state.selectedLoc); if(!l)return;
+    const qty=document.getElementById("locQty").value, date=document.getElementById("locDate").value;
+    if(qty===""||Number(qty)<0)return alert("請填數量；沒有庫存填 0");
+    if(Number(qty)>0&&!date)return alert("有數量要選有效日期；數量 0 不用日期");
+    if(!confirmQty(qty,"數量"))return;
+    const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SAVE_LOCATION_ENTRY",empId:state.empId,pin:state.pin,location:l.code,slot:document.getElementById("locSlot").value,sku:document.getElementById("locSku").value.trim(),itemName:document.getElementById("locName").value.trim(),expiryDate:date,qty})});
+    const data=await res.json(); if(data.status!=="ok")return alert(data.message||"儲存失敗");
+    applyServerData(data,true); renderAll(); showMainView("location"); alert(data.message||"已同步月曆");
+  }
+  async function saveLocationSetting(){
+    const l=(state.locations||[]).find(x=>x.code===state.selectedLoc); if(!l)return;
+    const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"UPDATE_LOCATION",empId:state.empId,pin:state.pin,code:l.code,type:document.getElementById("locType").value,name:document.getElementById("locNameEdit").value,levels:document.getElementById("locLevels").value,grids:document.getElementById("locGrids").value,doors:document.getElementById("locDoors").value,linked:document.getElementById("locLinked").value,fixedDoor:document.getElementById("locFixedDoor").value,enabled:document.getElementById("locEnabled").checked})});
+    const data=await res.json(); if(data.status!=="ok")return alert(data.message||"儲存失敗");
+    if(Array.isArray(data.locations))state.locations=data.locations; saveCache(); renderLocations(); alert(data.message);
   }
   function promoReminderDates(p) {
     const shift = (d, n) => { const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() + n);
