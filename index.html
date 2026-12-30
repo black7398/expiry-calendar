@@ -195,6 +195,12 @@
       <div class="bg-white rounded-xl shadow-sm border-2 border-blue-300 p-3 md:p-4 space-y-3">
         <h2 class="text-base md:text-lg font-extrabold text-blue-950">▦ 位置登記（掃藍色位置 QR）</h2>
         <p class="text-sm text-slate-600">選位置編號，再選門／格／層，登記品項效期數量，存後同步效期月曆。數量 0＝無庫存不用日期。</p>
+        <button type="button" id="locScanBtn" onclick="startLocationScan()" class="w-full min-h-[60px] rounded-xl bg-blue-700 text-white text-lg font-extrabold shadow">📷 掃位置 QR（藍色貼紙）</button>
+        <div id="locScanBox" class="hidden space-y-2">
+          <video id="locScanVideo" playsinline muted class="w-full max-h-[55vh] rounded-xl bg-black object-cover"></video>
+          <button type="button" onclick="stopLocationScan()" class="w-full min-h-[52px] rounded-xl border-2 border-slate-400 bg-white font-extrabold text-slate-800">停止掃描</button>
+        </div>
+        <p id="locScanStatus" class="hidden text-sm font-extrabold rounded-lg px-3 py-2 bg-blue-50 text-blue-950"></p>
         <div class="flex flex-wrap gap-2" id="locZoneBtns"></div>
         <input id="locSearch" type="search" placeholder="搜尋編號 例：12、SBUF001、BIS06" oninput="renderLocations()" class="w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
         <div id="locGrid" class="grid grid-cols-4 md:grid-cols-8 gap-2"></div>
@@ -1117,18 +1123,43 @@
     if(btn) btn.setAttribute("aria-expanded",state.todayTaskOpen?"true":"false");
     if(ch) ch.textContent=state.todayTaskOpen?"－":"＋";
   }
+  function locNaturalCompare(a,b){
+    const zoneOrder={"超市":0,"倉庫":1,"小站":2,"餐廳":3};
+    const za=zoneOrder[a.zone]??9, zb=zoneOrder[b.zone]??9;
+    if(za!==zb)return za-zb;
+    const ta=String(a.code||a.name||"").match(/\d+|\D+/g)||[], tb=String(b.code||b.name||"").match(/\d+|\D+/g)||[];
+    for(let i=0;i<Math.max(ta.length,tb.length);i++){
+      if(ta[i]===undefined)return -1; if(tb[i]===undefined)return 1;
+      const na=/^\d+$/.test(ta[i]), nb=/^\d+$/.test(tb[i]);
+      if(na&&nb){const d=Number(ta[i])-Number(tb[i]); if(d)return d;}
+      else{const d=ta[i].localeCompare(tb[i],"zh-Hant"); if(d)return d;}
+    }
+    return String(a.code).localeCompare(String(b.code));
+  }
+  function sortedLocations(list){ return [...(list||[])].sort(locNaturalCompare); }
   function locOptionsHtml(sel){
-    const list=(state.locations||[]).filter(l=>l.enabled!==false);
+    const list=sortedLocations((state.locations||[]).filter(l=>l.enabled!==false));
     return `<option value="">選貨架編號</option>`+list.map(l=>`<option value="${escapeAttr(l.code)}" ${String(sel||"")===String(l.code)?"selected":""}>${escapeHtml(l.zone)} ${escapeHtml(l.name||l.code)}</option>`).join("");
   }
+  function ttModeChange(sel){
+    const row=sel.closest(".tt-batch"); if(!row)return;
+    const whole=sel.value==="whole", slot=row.querySelector(".tt-slot"), qty=row.querySelector(".tt-qty");
+    const l=(state.locations||[]).find(x=>x.code===row.querySelector(".tt-loc").value);
+    slot.disabled=whole; slot.classList.toggle("opacity-50",whole);
+    slot.value=whole?wholeSlotLabel(l):(isWholeSlot(slot.value)?"":slot.value);
+    qty.placeholder=whole?"總量":"數量";
+  }
+  function ttLocChange(sel){ const row=sel.closest(".tt-batch"); if(row) ttModeChange(row.querySelector(".tt-mode")); }
   function ttBatchRowHtml(i,r){
     const noStock=r&&Number(r.qty)===0&&!r.expiryDate;
+    const whole=r&&isWholeSlot(r.slot);
     return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate||""):""}" data-has-saved="${r?"1":""}" data-saved-loc="${r?escapeAttr(r.location||""):""}" data-saved-slot="${r?escapeAttr(r.slot||""):""}">
       ${noStock?'<p class="col-span-3 text-sm font-extrabold text-slate-700">無庫存（數量 0，不用選日期）</p>':""}
-      <select class="tt-loc col-span-2 min-h-[52px] px-3 border border-blue-300 rounded-lg text-base bg-blue-50 min-w-0">${locOptionsHtml(r?r.location:"")}</select>
-      <input type="text" value="${r?escapeAttr(r.slot||""):""}" placeholder="門/格/層 例:左門第3層" class="tt-slot min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
+      <select class="tt-loc col-span-2 min-h-[52px] px-3 border border-blue-300 rounded-lg text-base bg-blue-50 min-w-0" onchange="ttLocChange(this)">${locOptionsHtml(r?r.location:"")}</select>
+      <select class="tt-mode min-h-[52px] px-2 border-2 border-blue-400 rounded-lg text-base font-extrabold bg-blue-50 min-w-0" onchange="ttModeChange(this)"><option value="per" ${whole?"":"selected"}>逐層</option><option value="whole" ${whole?"selected":""}>整座同批・填總量</option></select>
+      <input type="text" value="${r?escapeAttr(r.slot||""):""}" placeholder="門/格/層 例:左門第3層" ${whole?"disabled":""} class="tt-slot min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0 ${whole?"opacity-50":""}" />
       <input type="date" value="${r?escapeAttr(r.expiryDate):""}" class="tt-date min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
-      <input type="number" inputmode="numeric" min="0" value="${r&&r.qty!==""?r.qty:""}" placeholder="數量" class="tt-qty min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
+      <input type="number" inputmode="numeric" min="0" value="${r&&r.qty!==""?r.qty:""}" placeholder="${whole?"總量":"數量"}" class="tt-qty min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
       <button type="button" onclick="removeTtBatch(this)" aria-label="刪除此效期批次" class="min-h-[52px] rounded-lg bg-red-50 text-red-700 border-2 border-red-300 text-lg font-extrabold">✕</button>
     </div>`;
   }
@@ -1264,13 +1295,18 @@
         if(q==="") return alert(t.items[i].itemName+"：請填數量；沒有庫存填 0，不用選日期");
         if(Number(q)<0||isNaN(Number(q))) return alert(t.items[i].itemName+"：數量不能小於 0");
         if(Number(q)>0&&!d) return alert(t.items[i].itemName+"：有數量要選有效日期；沒有庫存填 0 就不用選日期");
-        filled.push({d,q,loc:row.querySelector(".tt-loc")?row.querySelector(".tt-loc").value:"",slot:row.querySelector(".tt-slot")?row.querySelector(".tt-slot").value.trim():""});
+        const mode=row.querySelector(".tt-mode")?row.querySelector(".tt-mode").value:"per";
+        const loc=row.querySelector(".tt-loc")?row.querySelector(".tt-loc").value:"";
+        if(mode==="whole"&&!loc) return alert(t.items[i].itemName+"：整座同批要先選貨架編號");
+        filled.push({d,q,loc,mode,slot:mode==="whole"?wholeSlotLabel((state.locations||[]).find(x=>x.code===loc)):(row.querySelector(".tt-slot")?row.querySelector(".tt-slot").value.trim():"")});
       }
+      const wholeLocs=filled.filter(x=>x.mode==="whole").map(x=>x.loc);
+      if(filled.some(x=>x.mode!=="whole"&&wholeLocs.includes(x.loc))) return alert(t.items[i].itemName+"：同一位置不能同時整座同批又逐層填，請只選一種");
       const zeroRows=filled.filter(x=>Number(x.q)===0);
       if(zeroRows.length&&filled.length>1) return alert(t.items[i].itemName+"：數量 0 是無庫存，不能跟其他效期批次一起填；請只留一列 0，或刪掉 0 那列");
       for(const x of filled){
         if(!confirmQty(x.q,t.items[i].itemName+" 數量")) return;
-        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:Number(x.q)===0?"":x.d,qty:x.q,location:x.loc,slot:x.slot});
+        entries.push({area:t.items[i].area,sku:t.items[i].sku,expiryDate:Number(x.q)===0?"":x.d,qty:x.q,location:x.loc,slot:x.slot,mode:x.mode});
       }
     }
     if(!entries.length&&!state.ttPendingDeletes.length) return alert("請先填至少一項；沒有庫存填數量 0，不用選日期");
@@ -2019,6 +2055,7 @@
   // ===== 特價換牌提醒（主管管理）=====
   let monthlySalesRows = [];
   function showMainView(view) {
+    if(view!=="location"&&typeof stopLocationScan==="function")stopLocationScan();
     if(view==="promo"&&!isManager()){applyRoleUI();return;}
     document.querySelectorAll("#appView > *").forEach(el => {
       if (el.id === "mainViewNav") return;
@@ -2048,16 +2085,123 @@
     else { for(let i=1;i<=(l.levels||5);i++)out.push("第"+i+"層"+(i===Math.ceil((l.levels||5)/2)?"（中間先賣）":"")); }
     return out;
   }
+  function wholeSlotLabel(l){
+    if(!l) return "全層同批";
+    const lv=l.levels||5, gr=l.grids||5;
+    if(l.type==="chest") return "全格（1-"+gr+"格同批）";
+    if(l.type==="chest_shelf") return "全座同批（臥櫃"+gr+"格＋層架"+lv+"層）";
+    if(l.type==="shelf_counter") return "全座同批（層架"+lv+"層＋收銀櫃檯）";
+    if(l.type==="counter") return "收銀櫃檯（整座同批）";
+    if(l.fixedDoor) return l.fixedDoor+"全層（1-"+lv+"層同批）";
+    if(l.type==="upright2") return "全門全層（雙門×"+lv+"層同批）";
+    if(l.type==="upright4"||l.type==="drink_fridge"){const d=l.doors||(l.type==="upright4"?4:1); return d>1?"全門全層（"+d+"門×"+lv+"層同批）":"全層（1-"+lv+"層同批）";}
+    return "全層（1-"+lv+"層同批）";
+  }
+  function isWholeSlot(s){ return /^(全層|全格|全座|全門|左門全層|右門全層|收銀櫃檯（整座)/.test(String(s||"")); }
+  function locModeChange(){
+    const whole=document.getElementById("locMode").value==="whole";
+    const l=(state.locations||[]).find(x=>x.code===state.selectedLoc);
+    const slot=document.getElementById("locSlot"), qty=document.getElementById("locQty"), hint=document.getElementById("locModeHint");
+    slot.disabled=whole; slot.classList.toggle("opacity-50",whole);
+    qty.placeholder=whole?"總量（整座合計，0無庫存）":"數量（0無庫存）";
+    hint.textContent=whole?("整座同批：只填一個效期和總量，月曆存一筆「"+wholeSlotLabel(l)+"」，不拆每層。之後要逐層，改選逐層登記逐層填完即可拆。"):"逐層登記：選門／格／層，每層各填效期數量。";
+  }
+  function splitWholeEntry(sku,name,date){
+    document.getElementById("locMode").value="per"; locModeChange();
+    document.getElementById("locSku").value=sku; document.getElementById("locName").value=name;
+    document.getElementById("locDate").value=date||""; document.getElementById("locQty").value="";
+    alert("拆成逐層：請逐層填完再儲存；第一筆逐層儲存後，整座同批那筆會被取代，避免重複計算。");
+    document.getElementById("locQty").focus();
+  }
   function renderLocations(){
     const zb=document.getElementById("locZoneBtns"), grid=document.getElementById("locGrid");
     if(!zb||!grid) return;
     zb.innerHTML=["超市","倉庫","小站","餐廳"].map(z=>`<button type="button" onclick="state.locZone='${z}';renderLocations()" class="min-h-[48px] px-5 rounded-xl font-extrabold ${state.locZone===z?"bg-blue-700 text-white":"bg-white border-2 border-blue-300 text-blue-900"}">${z}</button>`).join("");
     const q=(document.getElementById("locSearch").value||"").trim().toLowerCase();
-    const list=(state.locations||[]).filter(l=>q?(String(l.code)+" "+l.name).toLowerCase().includes(q):l.zone===state.locZone);
+    const list=sortedLocations((state.locations||[]).filter(l=>q?(String(l.code)+" "+l.name).toLowerCase().includes(q):l.zone===state.locZone));
     grid.innerHTML=list.length?list.map(l=>`<button type="button" onclick="selectLocation('${escapeAttr(l.code)}')" class="min-h-[56px] rounded-xl border-2 px-1 font-extrabold ${state.selectedLoc===l.code?"bg-blue-700 text-white border-blue-700":l.enabled===false?"bg-slate-100 text-slate-400 border-slate-200":"bg-blue-50 text-blue-950 border-blue-200"}"><span class="block text-base">${escapeHtml(l.name||l.code)}</span><span class="block text-[11px] font-bold">${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}</span></button>`).join(""):'<p class="col-span-full text-slate-500 font-bold">尚無位置資料，請先同步；主管後台可調整型態。</p>';
     renderLocDetail();
   }
   function selectLocation(code){ state.selectedLoc=code; const l=(state.locations||[]).find(x=>x.code===code); if(l)state.locZone=l.zone; renderLocations(); document.getElementById("locDetail").scrollIntoView({behavior:"smooth",block:"start"}); }
+  // ===== 掃位置 QR =====
+  let locScanStream=null, locScanTimer=null, locScanBusy=false, locScanLastBad="";
+  function setLocScanStatus(msg,isError){
+    const el=document.getElementById("locScanStatus"); if(!el)return;
+    el.textContent=msg||""; el.classList.toggle("hidden",!msg);
+    el.className="text-sm font-extrabold rounded-lg px-3 py-2 "+(isError?"bg-red-100 text-red-900 border-2 border-red-400":"bg-blue-50 text-blue-950");
+  }
+  function normalizeLocCode(code){
+    let c=String(code||"").trim();
+    try{c=decodeURIComponent(c);}catch(e){}
+    c=c.replace(/^SFM-/i,"");
+    // 01 -> 1、18-1 保持、37-1 保持
+    c=c.replace(/^0+(\d)/,"$1");
+    return c;
+  }
+  function parseLocationQr(raw){
+    const text=String(raw||"").trim(); if(!text)return null;
+    let code="";
+    try{ const u=new URL(text); code=u.searchParams.get("loc")||""; }catch(e){}
+    if(!code){ const m=text.match(/[?&]loc=([^&#\s]+)/i); if(m)code=m[1]; }
+    if(!code && /^(SFM-)?\d{1,2}(-\d)?$/i.test(text)) code=text;
+    if(!code && /^(SBUF\d{3}|BIS0?\d{2,3})$/i.test(text)) code=text.toUpperCase();
+    if(!code)return null;
+    code=normalizeLocCode(code);
+    const hit=(state.locations||[]).find(x=>String(x.code).toLowerCase()===code.toLowerCase()||String(x.name||"").toLowerCase()===code.toLowerCase());
+    return hit?hit.code:null;
+  }
+  function handleLocationQr(raw){
+    const code=parseLocationQr(raw);
+    if(!code){
+      if(locScanLastBad!==String(raw)){ locScanLastBad=String(raw); if(navigator.vibrate)navigator.vibrate(120); }
+      setLocScanStatus("這不是位置碼（可能掃到價格牌產品 QR）。請掃藍色「位置」貼紙，或在下方手輸編號。",true);
+      return false;
+    }
+    stopLocationScan();
+    showMainView("location");
+    selectLocation(code);
+    setLocScanStatus("已掃到位置 "+code+"，請選門／格／層登記。",false);
+    if(navigator.vibrate)navigator.vibrate(60);
+    return true;
+  }
+  async function startLocationScan(){
+    const fallback="這支手機瀏覽器不支援頁面內掃描。請用手機相機直接掃藍色位置貼紙（會開啟本頁並跳到該位置），或在下方手輸編號。";
+    if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !("BarcodeDetector" in window)){
+      setLocScanStatus(fallback,true); alert(fallback); return;
+    }
+    try{
+      stopLocationScan();
+      locScanLastBad="";
+      const detector=new BarcodeDetector({formats:["qr_code"]});
+      locScanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+      const video=document.getElementById("locScanVideo");
+      video.srcObject=locScanStream;
+      document.getElementById("locScanBox").classList.remove("hidden");
+      document.getElementById("locScanBtn").classList.add("hidden");
+      setLocScanStatus("把藍色「位置」QR 貼紙放進畫面中央…",false);
+      await video.play();
+      locScanTimer=setInterval(async()=>{
+        if(locScanBusy||!locScanStream)return; locScanBusy=true;
+        try{
+          const codes=await detector.detect(video);
+          if(codes&&codes.length) handleLocationQr(codes[0].rawValue||"");
+        }catch(e){}
+        locScanBusy=false;
+      },250);
+    }catch(e){
+      stopLocationScan();
+      const msg="相機開不起來（可能未允許相機權限）。請允許相機後再按一次，或用手機相機掃藍色貼紙／手輸編號。";
+      setLocScanStatus(msg,true); alert(msg);
+    }
+  }
+  function stopLocationScan(){
+    if(locScanTimer){clearInterval(locScanTimer);locScanTimer=null;}
+    if(locScanStream){locScanStream.getTracks().forEach(t=>t.stop());locScanStream=null;}
+    const video=document.getElementById("locScanVideo"); if(video)video.srcObject=null;
+    const box=document.getElementById("locScanBox"); if(box)box.classList.add("hidden");
+    const btn=document.getElementById("locScanBtn"); if(btn)btn.classList.remove("hidden");
+    locScanBusy=false;
+  }
   function renderLocDetail(){
     const box=document.getElementById("locDetail"); if(!box)return;
     const l=(state.locations||[]).find(x=>x.code===state.selectedLoc);
@@ -2066,8 +2210,10 @@
     const here=(state.items||[]).filter(it=>String(it.location||"")===String(l.code));
     box.innerHTML=`
       <h3 class="text-lg font-extrabold text-blue-950">位置 ${escapeHtml(l.name||l.code)}・${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.linked?"・與 "+escapeHtml(l.linked)+" 同台":""}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}</h3>
-      ${here.length?`<div class="space-y-1">${here.map(it=>`<p class="text-sm bg-blue-50 rounded-lg px-3 py-2"><b>${escapeHtml(it.slot||"")}</b> ${escapeHtml(it.sku)} ${escapeHtml(it.itemName)}｜${escapeHtml(it.expiryDate||"無庫存")}｜數量 ${escapeHtml(it.qty)}</p>`).join("")}</div>`:'<p class="text-sm text-slate-500">此位置尚無登記批次。</p>'}
+      ${here.length?`<div class="space-y-1">${here.map(it=>`<p class="text-sm bg-blue-50 rounded-lg px-3 py-2"><b>${escapeHtml(it.slot||"")}</b> ${escapeHtml(it.sku)} ${escapeHtml(it.itemName)}｜${escapeHtml(it.expiryDate||"無庫存")}｜${isWholeSlot(it.slot)?"總量":"數量"} ${escapeHtml(it.qty)}${isWholeSlot(it.slot)?` <button type="button" onclick="splitWholeEntry('${escapeAttr(it.sku)}','${escapeAttr(it.itemName)}','${escapeAttr(it.expiryDate||"")}')" class="ml-1 px-3 min-h-[40px] rounded-lg bg-white border-2 border-blue-400 text-blue-900 font-extrabold">拆成逐層</button>`:""}</p>`).join("")}</div>`:'<p class="text-sm text-slate-500">此位置尚無登記批次。</p>'}
       <div class="grid grid-cols-2 gap-2">
+        <select id="locMode" onchange="locModeChange()" class="col-span-2 min-h-[52px] px-3 border-2 border-blue-400 rounded-lg text-base font-extrabold bg-blue-50"><option value="per">逐層登記（每層各填）</option><option value="whole">整座同批（全部同效期，只填總量）</option></select>
+        <p id="locModeHint" class="col-span-2 text-sm font-bold text-slate-600">逐層登記：選門／格／層，每層各填效期數量。</p>
         <select id="locSlot" class="col-span-2 min-h-[52px] px-3 border border-slate-300 rounded-lg text-base bg-white">${slots.map(x=>`<option>${escapeHtml(x)}</option>`).join("")}</select>
         <input id="locSku" placeholder="貨號" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" oninput="locLookup(this.value)" />
         <input id="locName" placeholder="品名" class="min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
@@ -2098,8 +2244,8 @@
     const qty=document.getElementById("locQty").value, date=document.getElementById("locDate").value;
     if(qty===""||Number(qty)<0)return alert("請填數量；沒有庫存填 0");
     if(Number(qty)>0&&!date)return alert("有數量要選有效日期；數量 0 不用日期");
-    if(!confirmQty(qty,"數量"))return;
-    const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SAVE_LOCATION_ENTRY",empId:state.empId,pin:state.pin,location:l.code,slot:document.getElementById("locSlot").value,sku:document.getElementById("locSku").value.trim(),itemName:document.getElementById("locName").value.trim(),expiryDate:date,qty})});
+    if(!confirmQty(qty,document.getElementById("locMode").value==="whole"?"總量":"數量"))return;
+    const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SAVE_LOCATION_ENTRY",empId:state.empId,pin:state.pin,location:l.code,mode:document.getElementById("locMode").value,slot:document.getElementById("locSlot").value,sku:document.getElementById("locSku").value.trim(),itemName:document.getElementById("locName").value.trim(),expiryDate:date,qty})});
     const data=await res.json(); if(data.status!=="ok")return alert(data.message||"儲存失敗");
     applyServerData(data,true); renderAll(); showMainView("location"); alert(data.message||"已同步月曆");
   }
