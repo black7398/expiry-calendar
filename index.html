@@ -6,6 +6,7 @@
   <title>商品效期月曆管理系統</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <style>
     .act-btn{min-height:44px;padding:8px 14px;border-radius:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
@@ -207,6 +208,13 @@
       </div>
       <div id="locDetail" class="bg-white rounded-xl shadow-sm border-2 border-blue-300 p-3 md:p-4 space-y-3"></div>
     </section>
+    <div id="qrScanModal" class="hidden fixed inset-0 z-50 bg-black/85 p-3 flex flex-col gap-3">
+      <p class="text-white text-lg font-extrabold text-center pt-2">掃藍色「位置」QR 貼紙</p>
+      <video id="qrScanVideo" playsinline muted class="w-full flex-1 min-h-0 rounded-xl bg-black object-cover"></video>
+      <canvas id="qrScanCanvas" class="hidden"></canvas>
+      <p id="qrScanStatus" class="text-sm font-extrabold rounded-lg px-3 py-2 bg-blue-50 text-blue-950">把藍色位置 QR 放進畫面中央…</p>
+      <button type="button" onclick="stopLocationScan()" class="w-full min-h-[56px] rounded-xl bg-white font-extrabold text-slate-900 text-lg">停止掃描</button>
+    </div>
     <!-- 跨月搜尋：查產品效期有沒有登錄 -->
     <div class="bg-white p-3 md:p-4 rounded-xl shadow-sm border-2 border-indigo-200 space-y-1.5">
       <label for="globalSearchInput" class="block text-sm font-extrabold text-indigo-950">🔍 跨月搜尋效期（輸入貨號或品名，查全部月份）</label>
@@ -1153,9 +1161,10 @@
   function ttBatchRowHtml(i,r){
     const noStock=r&&Number(r.qty)===0&&!r.expiryDate;
     const whole=r&&isWholeSlot(r.slot);
-    return `<div class="tt-batch grid grid-cols-[1fr_1fr_48px] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate||""):""}" data-has-saved="${r?"1":""}" data-saved-loc="${r?escapeAttr(r.location||""):""}" data-saved-slot="${r?escapeAttr(r.slot||""):""}">
+    return `<div class="tt-batch grid grid-cols-[1fr_96px_1fr] gap-2" data-i="${i}" data-saved="${r?escapeAttr(r.expiryDate||""):""}" data-has-saved="${r?"1":""}" data-saved-loc="${r?escapeAttr(r.location||""):""}" data-saved-slot="${r?escapeAttr(r.slot||""):""}">
       ${noStock?'<p class="col-span-3 text-sm font-extrabold text-slate-700">無庫存（數量 0，不用選日期）</p>':""}
-      <select class="tt-loc col-span-2 min-h-[52px] px-3 border border-blue-300 rounded-lg text-base bg-blue-50 min-w-0" onchange="ttLocChange(this)">${locOptionsHtml(r?r.location:"")}</select>
+      <select class="tt-loc min-h-[52px] px-3 border border-blue-300 rounded-lg text-base bg-blue-50 min-w-0" onchange="ttLocChange(this)">${locOptionsHtml(r?r.location:"")}</select>
+      <button type="button" onclick="startTaskScan(this)" class="min-h-[52px] rounded-lg bg-blue-700 text-white font-extrabold text-base">📷 掃貨架</button>
       <select class="tt-mode min-h-[52px] px-2 border-2 border-blue-400 rounded-lg text-base font-extrabold bg-blue-50 min-w-0" onchange="ttModeChange(this)"><option value="per" ${whole?"":"selected"}>逐層</option><option value="whole" ${whole?"selected":""}>整座同批・填總量</option></select>
       <input type="text" value="${r?escapeAttr(r.slot||""):""}" placeholder="門/格/層 例:左門第3層" ${whole?"disabled":""} class="tt-slot min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0 ${whole?"opacity-50":""}" />
       <input type="date" value="${r?escapeAttr(r.expiryDate):""}" class="tt-date min-h-[52px] px-3 border border-slate-300 rounded-lg text-base min-w-0" />
@@ -2154,52 +2163,98 @@
     const code=parseLocationQr(raw);
     if(!code){
       if(locScanLastBad!==String(raw)){ locScanLastBad=String(raw); if(navigator.vibrate)navigator.vibrate(120); }
-      setLocScanStatus("這不是位置碼（可能掃到價格牌產品 QR）。請掃藍色「位置」貼紙，或在下方手輸編號。",true);
+      setQrScanStatus("這不是位置碼（可能掃到價格牌產品 QR）。請掃藍色「位置」貼紙。",true);
+      setLocScanStatus("這不是位置碼（可能掃到價格牌產品 QR）。請掃藍色「位置」貼紙，或手輸編號。",true);
       return false;
     }
+    const target=locScanTarget;
     stopLocationScan();
-    showMainView("location");
-    selectLocation(code);
-    setLocScanStatus("已掃到位置 "+code+"，請選門／格／層登記。",false);
+    if(target&&document.contains(target)){
+      target.value=code; ttLocChange(target);
+      target.scrollIntoView({behavior:"smooth",block:"center"});
+      const row=target.closest(".tt-batch");
+      const next=row&&(row.querySelector(".tt-mode").value==="whole"?row.querySelector(".tt-date"):row.querySelector(".tt-slot"));
+      if(next)setTimeout(()=>next.focus(),350);
+      alert("已掃到貨架編號 "+code+"，請填門／格／層（或整座同批）、效期與數量。");
+    }else{
+      showMainView("location");
+      selectLocation(code);
+      setLocScanStatus("已掃到位置 "+code+"，請選門／格／層登記。",false);
+    }
     if(navigator.vibrate)navigator.vibrate(60);
     return true;
   }
+  let locScanTarget=null, locScanRaf=null, locScanLastDecode=0;
+  function setQrScanStatus(msg,isError){
+    const el=document.getElementById("qrScanStatus"); if(!el)return;
+    el.textContent=msg||"";
+    el.className="text-sm font-extrabold rounded-lg px-3 py-2 "+(isError?"bg-red-100 text-red-900 border-2 border-red-400":"bg-blue-50 text-blue-950");
+  }
+  function startTaskScan(btn){
+    const row=btn.closest(".tt-batch"); if(!row)return;
+    locScanTarget=row.querySelector(".tt-loc");
+    startLocationScan();
+  }
   async function startLocationScan(){
-    const fallback="這支手機瀏覽器不支援頁面內掃描。請用手機相機直接掃藍色位置貼紙（會開啟本頁並跳到該位置），或在下方手輸編號。";
-    if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !("BarcodeDetector" in window)){
-      setLocScanStatus(fallback,true); alert(fallback); return;
+    if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      const msg="相機開不起來。請用手機相機直接掃藍色位置貼紙（會開啟本頁並跳到該位置），或手輸／下拉選編號。";
+      setLocScanStatus(msg,true); alert(msg); locScanTarget=null; return;
     }
     try{
-      stopLocationScan();
+      stopLocationScan(true);
       locScanLastBad="";
-      const detector=new BarcodeDetector({formats:["qr_code"]});
-      locScanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
-      const video=document.getElementById("locScanVideo");
+      locScanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false});
+      const video=document.getElementById("qrScanVideo");
       video.srcObject=locScanStream;
-      document.getElementById("locScanBox").classList.remove("hidden");
-      document.getElementById("locScanBtn").classList.add("hidden");
-      setLocScanStatus("把藍色「位置」QR 貼紙放進畫面中央…",false);
+      document.getElementById("qrScanModal").classList.remove("hidden");
+      setQrScanStatus(locScanTarget?"掃貨架上的藍色位置 QR，編號會自動填入這一筆…":"把藍色「位置」QR 貼紙放進畫面中央…",false);
       await video.play();
-      locScanTimer=setInterval(async()=>{
-        if(locScanBusy||!locScanStream)return; locScanBusy=true;
+      const canvas=document.getElementById("qrScanCanvas"), ctx=canvas.getContext("2d",{willReadFrequently:true});
+      let detector=null;
+      if(typeof jsQR!=="function" && "BarcodeDetector" in window){ try{detector=new BarcodeDetector({formats:["qr_code"]});}catch(e){} }
+      const tick=async(ts)=>{
+        if(!locScanStream)return;
+        locScanRaf=requestAnimationFrame(tick);
+        if(locScanBusy||ts-locScanLastDecode<120||video.readyState<2||!video.videoWidth)return;
+        locScanLastDecode=ts; locScanBusy=true;
         try{
-          const codes=await detector.detect(video);
-          if(codes&&codes.length) handleLocationQr(codes[0].rawValue||"");
+          let raw="";
+          if(typeof jsQR==="function"){
+            const scale=Math.min(1,720/video.videoWidth);
+            canvas.width=Math.round(video.videoWidth*scale); canvas.height=Math.round(video.videoHeight*scale);
+            ctx.drawImage(video,0,0,canvas.width,canvas.height);
+            const img=ctx.getImageData(0,0,canvas.width,canvas.height);
+            const hit=jsQR(img.data,img.width,img.height,{inversionAttempts:"attemptBoth"});
+            if(hit)raw=hit.data||"";
+          }else if(detector){
+            const codes=await detector.detect(video);
+            if(codes&&codes.length)raw=codes[0].rawValue||"";
+          }else{
+            stopLocationScan();
+            const msg="掃描程式載入失敗，請檢查網路後再按一次，或手輸／下拉選編號。";
+            setLocScanStatus(msg,true); alert(msg); locScanBusy=false; return;
+          }
+          if(raw)handleLocationQr(raw);
         }catch(e){}
         locScanBusy=false;
-      },250);
+      };
+      locScanRaf=requestAnimationFrame(tick);
     }catch(e){
       stopLocationScan();
       const msg="相機開不起來（可能未允許相機權限）。請允許相機後再按一次，或用手機相機掃藍色貼紙／手輸編號。";
       setLocScanStatus(msg,true); alert(msg);
     }
   }
-  function stopLocationScan(){
+  function stopLocationScan(keepTarget){
+    if(locScanRaf){cancelAnimationFrame(locScanRaf);locScanRaf=null;}
     if(locScanTimer){clearInterval(locScanTimer);locScanTimer=null;}
     if(locScanStream){locScanStream.getTracks().forEach(t=>t.stop());locScanStream=null;}
-    const video=document.getElementById("locScanVideo"); if(video)video.srcObject=null;
+    const video=document.getElementById("qrScanVideo"); if(video)video.srcObject=null;
+    const modal=document.getElementById("qrScanModal"); if(modal)modal.classList.add("hidden");
+    const oldVideo=document.getElementById("locScanVideo"); if(oldVideo)oldVideo.srcObject=null;
     const box=document.getElementById("locScanBox"); if(box)box.classList.add("hidden");
     const btn=document.getElementById("locScanBtn"); if(btn)btn.classList.remove("hidden");
+    if(!keepTarget)locScanTarget=null;
     locScanBusy=false;
   }
   function renderLocDetail(){
