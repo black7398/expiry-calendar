@@ -241,9 +241,10 @@
     </section>
     <div id="qrScanModal" class="hidden fixed inset-0 z-50 bg-black/85 p-3 flex flex-col gap-3">
       <p class="text-white text-lg font-extrabold text-center pt-2">掃藍色「位置」QR 貼紙</p>
-      <video id="qrScanVideo" playsinline muted class="w-full flex-1 min-h-0 rounded-xl bg-black object-cover"></video>
+      <video id="qrScanVideo" autoplay playsinline muted webkit-playsinline style="height:55dvh;min-height:320px" class="w-full rounded-xl bg-black object-cover"></video>
       <canvas id="qrScanCanvas" class="hidden"></canvas>
       <p id="qrScanStatus" class="text-sm font-extrabold rounded-lg px-3 py-2 bg-blue-50 text-blue-950">把藍色位置 QR 放進畫面中央…</p>
+      <button type="button" id="qrScanRetryBtn" onclick="startLocationScan()" class="hidden w-full min-h-[56px] rounded-xl bg-yellow-400 font-extrabold text-slate-900 text-lg">重新開啟相機</button>
       <button type="button" onclick="stopLocationScan()" class="w-full min-h-[56px] rounded-xl bg-white font-extrabold text-slate-900 text-lg">停止掃描</button>
     </div>
     <!-- 跨月搜尋：查產品效期有沒有登錄 -->
@@ -2095,10 +2096,11 @@
   // ===== 特價換牌提醒（主管管理）=====
   let monthlySalesRows = [];
   function showMainView(view) {
-    if(view!=="location"&&typeof stopLocationScan==="function")stopLocationScan();
+    if(typeof stopLocationScan==="function")stopLocationScan();
     if(view==="promo"&&!isManager()){applyRoleUI();return;}
     document.querySelectorAll("#appView > *").forEach(el => {
       if (el.id === "mainViewNav") return;
+      if (el.id === "qrScanModal") { el.classList.add("hidden"); return; }
       if (view==="promo") el.classList.toggle("hidden", el.id!=="promoView");
       else if (view==="location") el.classList.toggle("hidden", el.id!=="locationView");
       else el.classList.toggle("hidden", el.id==="promoView"||el.id==="locationView");
@@ -2226,20 +2228,53 @@
     locScanTarget=row.querySelector(".tt-loc");
     startLocationScan();
   }
+  let locScanBlackTimer=null;
+  async function ensureJsQr(){
+    if(typeof jsQR==="function"||"BarcodeDetector" in window)return true;
+    try{await new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});}catch(e){}
+    return typeof jsQR==="function"||"BarcodeDetector" in window;
+  }
   async function startLocationScan(){
+    const modal=document.getElementById("qrScanModal"), video=document.getElementById("qrScanVideo"), retry=document.getElementById("qrScanRetryBtn");
+    if(retry)retry.classList.add("hidden");
+    modal.classList.remove("hidden");
+    setQrScanStatus("開啟相機中…請允許相機權限",false);
     if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-      const msg="相機開不起來。請用手機相機直接掃藍色位置貼紙（會開啟本頁並跳到該位置），或手輸／下拉選編號。";
-      setLocScanStatus(msg,true); alert(msg); locScanTarget=null; return;
+      setQrScanStatus("此瀏覽器開不了相機。請用手機相機直接掃藍色貼紙，或手輸／下拉選編號。",true);
+      if(retry)retry.classList.remove("hidden"); return;
+    }
+    if(!await ensureJsQr()){
+      setQrScanStatus("掃描程式載入失敗（網路問題）。請檢查網路後按「重新開啟相機」，或手輸編號。",true);
+      if(retry)retry.classList.remove("hidden"); return;
     }
     try{
-      stopLocationScan(true);
+      stopLocationScan(true); modal.classList.remove("hidden");
       locScanLastBad="";
-      locScanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false});
-      const video=document.getElementById("qrScanVideo");
+      const tries=[
+        {video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false},
+        {video:{facingMode:"environment"},audio:false},
+        {video:true,audio:false}
+      ];
+      let lastErr=null;
+      for(const c of tries){ try{locScanStream=await navigator.mediaDevices.getUserMedia(c);break;}catch(e){lastErr=e; if(e&&e.name==="NotAllowedError")throw e;} }
+      if(!locScanStream)throw lastErr||new Error("no camera");
+      video.muted=true; video.playsInline=true; video.autoplay=true;
+      video.setAttribute("playsinline",""); video.setAttribute("webkit-playsinline",""); video.setAttribute("muted","");
       video.srcObject=locScanStream;
-      document.getElementById("qrScanModal").classList.remove("hidden");
       setQrScanStatus(locScanTarget?"掃貨架上的藍色位置 QR，編號會自動填入這一筆…":"把藍色「位置」QR 貼紙放進畫面中央…",false);
-      await video.play();
+      await new Promise(res=>{ if(video.readyState>=1)res(); else {video.onloadedmetadata=()=>res(); setTimeout(res,2500);} });
+      try{await video.play();}catch(e){ setQrScanStatus("畫面若是黑的，請點一下畫面或按「重新開啟相機」。",true); if(retry)retry.classList.remove("hidden"); }
+      video.onclick=()=>{video.play().catch(()=>{});};
+      const t0=video.currentTime;
+      if(locScanBlackTimer)clearTimeout(locScanBlackTimer);
+      locScanBlackTimer=setTimeout(()=>{
+        if(!locScanStream)return;
+        const track=locScanStream.getVideoTracks()[0];
+        if(!video.videoWidth||video.readyState<2||video.currentTime===t0||(track&&(track.muted||track.readyState==="ended"))){
+          setQrScanStatus("相機畫面是黑的：請確認已允許相機、沒有其他 App 占用相機，然後按「重新開啟相機」。也可以手輸編號。",true);
+          if(retry)retry.classList.remove("hidden");
+        }
+      },3000);
       const canvas=document.getElementById("qrScanCanvas"), ctx=canvas.getContext("2d",{willReadFrequently:true});
       let detector=null;
       if(typeof jsQR!=="function" && "BarcodeDetector" in window){ try{detector=new BarcodeDetector({formats:["qr_code"]});}catch(e){} }
@@ -2260,10 +2295,6 @@
           }else if(detector){
             const codes=await detector.detect(video);
             if(codes&&codes.length)raw=codes[0].rawValue||"";
-          }else{
-            stopLocationScan();
-            const msg="掃描程式載入失敗，請檢查網路後再按一次，或手輸／下拉選編號。";
-            setLocScanStatus(msg,true); alert(msg); locScanBusy=false; return;
           }
           if(raw)handleLocationQr(raw);
         }catch(e){}
@@ -2271,14 +2302,15 @@
       };
       locScanRaf=requestAnimationFrame(tick);
     }catch(e){
-      stopLocationScan();
-      const msg="相機開不起來（可能未允許相機權限）。請允許相機後再按一次，或用手機相機掃藍色貼紙／手輸編號。";
-      setLocScanStatus(msg,true); alert(msg);
+      const denied=e&&e.name==="NotAllowedError";
+      setQrScanStatus(denied?"相機權限被拒絕：請到瀏覽器設定允許此網站使用相機，再按「重新開啟相機」。或用手機相機掃貼紙／手輸編號。":"相機開不起來。請按「重新開啟相機」再試，或用手機相機掃藍色貼紙／手輸編號。",true);
+      if(retry)retry.classList.remove("hidden");
+      if(locScanStream){locScanStream.getTracks().forEach(t=>t.stop());locScanStream=null;}
     }
   }
   function stopLocationScan(keepTarget){
     if(locScanRaf){cancelAnimationFrame(locScanRaf);locScanRaf=null;}
-    if(locScanTimer){clearInterval(locScanTimer);locScanTimer=null;}
+    if(locScanTimer){clearInterval(locScanTimer);locScanTimer=null;} if(typeof locScanBlackTimer!=="undefined"&&locScanBlackTimer){clearTimeout(locScanBlackTimer);locScanBlackTimer=null;}
     if(locScanStream){locScanStream.getTracks().forEach(t=>t.stop());locScanStream=null;}
     const video=document.getElementById("qrScanVideo"); if(video)video.srcObject=null;
     const modal=document.getElementById("qrScanModal"); if(modal)modal.classList.add("hidden");
