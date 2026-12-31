@@ -26,7 +26,8 @@
     .border-indigo-900,.border-indigo-600,.border-indigo-300,.border-indigo-200,.border-blue-300{border-color:var(--ink)!important}
     .bg-indigo-50,.bg-blue-50{background:#eef4f9!important}
     #navPromoBtn{background:var(--se-yellow)!important;color:var(--ink)!important}
-    #mainViewNav button{min-height:56px!important;border:2px solid var(--ink)!important;text-transform:uppercase;letter-spacing:.03em}
+    #qrScanModal{display:none!important;pointer-events:none!important}#qrScanModal.qr-open{display:flex!important;pointer-events:auto!important}
+    #mainViewNav button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-height:56px!important;border:2px solid var(--ink)!important;text-transform:uppercase;letter-spacing:.03em}
     #todayTaskSection{border-top:8px solid var(--se-yellow)!important}
     #promoView>div:first-child,#promoDecisionBanner{background:var(--se-yellow)!important;border:2px solid var(--ink)!important}
     #calendarGrid{background:#fff!important}
@@ -239,7 +240,7 @@
       </div>
       <div id="locDetail" class="bg-white rounded-xl shadow-sm border-2 border-blue-300 p-3 md:p-4 space-y-3"></div>
     </section>
-    <div id="qrScanModal" class="hidden fixed inset-0 z-50 bg-black/85 p-3 flex flex-col gap-3">
+    <div id="qrScanModal" class="hidden fixed inset-0 z-50 bg-black/85 p-3 flex-col gap-3" aria-hidden="true">
       <p class="text-white text-lg font-extrabold text-center pt-2">掃藍色「位置」QR 貼紙</p>
       <video id="qrScanVideo" autoplay playsinline muted webkit-playsinline style="height:55dvh;min-height:320px" class="w-full rounded-xl bg-black object-cover"></video>
       <canvas id="qrScanCanvas" class="hidden"></canvas>
@@ -2095,8 +2096,11 @@
 
   // ===== 特價換牌提醒（主管管理）=====
   let monthlySalesRows = [];
+  let lastTabSwitchAt=0;
   function showMainView(view) {
+    lastTabSwitchAt=Date.now();
     if(typeof stopLocationScan==="function")stopLocationScan();
+    const _m=document.getElementById("qrScanModal"); if(_m){_m.classList.add("hidden");_m.classList.remove("qr-open");_m.setAttribute("aria-hidden","true");_m.style.pointerEvents="none";}
     if(view==="promo"&&!isManager()){applyRoleUI();return;}
     document.querySelectorAll("#appView > *").forEach(el => {
       if (el.id === "mainViewNav") return;
@@ -2166,7 +2170,7 @@
   }
   function selectLocation(code){ state.selectedLoc=code; const l=(state.locations||[]).find(x=>x.code===code); if(l)state.locZone=l.zone; renderLocations(); document.getElementById("locDetail").scrollIntoView({behavior:"smooth",block:"start"}); }
   // ===== 掃位置 QR =====
-  let locScanStream=null, locScanTimer=null, locScanBusy=false, locScanLastBad="";
+  let locScanStream=null, locScanTimer=null, locScanBusy=false, locScanLastBad="", locScanGen=0;
   function setLocScanStatus(msg,isError){
     const el=document.getElementById("locScanStatus"); if(!el)return;
     el.textContent=msg||""; el.classList.toggle("hidden",!msg);
@@ -2235,20 +2239,23 @@
     return typeof jsQR==="function"||"BarcodeDetector" in window;
   }
   async function startLocationScan(){
+    // 手機切分頁後版面位移，殘留的觸控點擊可能穿透到掃描鈕；切換後600ms內不開相機
+    if(Date.now()-lastTabSwitchAt<600)return;
+    const gen=++locScanGen;
     const modal=document.getElementById("qrScanModal"), video=document.getElementById("qrScanVideo"), retry=document.getElementById("qrScanRetryBtn");
     if(retry)retry.classList.add("hidden");
-    modal.classList.remove("hidden");
+    modal.classList.remove("hidden"); modal.classList.add("qr-open"); modal.removeAttribute("aria-hidden"); modal.style.pointerEvents="auto";
     setQrScanStatus("開啟相機中…請允許相機權限",false);
     if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
       setQrScanStatus("此瀏覽器開不了相機。請用手機相機直接掃藍色貼紙，或手輸／下拉選編號。",true);
       if(retry)retry.classList.remove("hidden"); return;
     }
-    if(!await ensureJsQr()){
+    if(!await ensureJsQr()){ if(gen!==locScanGen)return;
       setQrScanStatus("掃描程式載入失敗（網路問題）。請檢查網路後按「重新開啟相機」，或手輸編號。",true);
       if(retry)retry.classList.remove("hidden"); return;
     }
     try{
-      stopLocationScan(true); modal.classList.remove("hidden");
+      stopLocationScan(true); if(gen!==locScanGen)return; modal.classList.remove("hidden"); modal.classList.add("qr-open"); modal.style.pointerEvents="auto";
       locScanLastBad="";
       const tries=[
         {video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false},
@@ -2257,6 +2264,7 @@
       ];
       let lastErr=null;
       for(const c of tries){ try{locScanStream=await navigator.mediaDevices.getUserMedia(c);break;}catch(e){lastErr=e; if(e&&e.name==="NotAllowedError")throw e;} }
+      if(gen!==locScanGen){if(locScanStream){locScanStream.getTracks().forEach(t=>t.stop());locScanStream=null;}return;}
       if(!locScanStream)throw lastErr||new Error("no camera");
       video.muted=true; video.playsInline=true; video.autoplay=true;
       video.setAttribute("playsinline",""); video.setAttribute("webkit-playsinline",""); video.setAttribute("muted","");
@@ -2309,11 +2317,12 @@
     }
   }
   function stopLocationScan(keepTarget){
+    if(!keepTarget)locScanGen++;
     if(locScanRaf){cancelAnimationFrame(locScanRaf);locScanRaf=null;}
     if(locScanTimer){clearInterval(locScanTimer);locScanTimer=null;} if(typeof locScanBlackTimer!=="undefined"&&locScanBlackTimer){clearTimeout(locScanBlackTimer);locScanBlackTimer=null;}
     if(locScanStream){locScanStream.getTracks().forEach(t=>t.stop());locScanStream=null;}
     const video=document.getElementById("qrScanVideo"); if(video)video.srcObject=null;
-    const modal=document.getElementById("qrScanModal"); if(modal)modal.classList.add("hidden");
+    const modal=document.getElementById("qrScanModal"); if(modal){modal.classList.add("hidden");modal.classList.remove("qr-open");modal.setAttribute("aria-hidden","true");modal.style.pointerEvents="none";}
     const oldVideo=document.getElementById("locScanVideo"); if(oldVideo)oldVideo.srcObject=null;
     const box=document.getElementById("locScanBox"); if(box)box.classList.add("hidden");
     const btn=document.getElementById("locScanBtn"); if(btn)btn.classList.remove("hidden");
