@@ -42,6 +42,43 @@
     button{min-height:44px}
     .act-btn{min-height:48px;border-radius:2px}
     @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+    /* ===== C版成熟北歐編輯風 (2027-01-02) ===== */
+    :root{--c-paper:#f7f4ee;--c-card:#fffdf8;--c-ink:#1a1d21;--c-navy:#17365d;--c-navy2:#0f2745;--c-mustard:#c99700;--c-line:#d8d2c4;--c-muted:#5b6068}
+    body{background:var(--c-paper)!important;color:var(--c-ink)!important}
+    header{background:var(--c-navy)!important;border-bottom:4px solid var(--c-mustard)!important}
+    header::after{display:none!important}
+    header h1,#currentMonthTitle,#modalTitle{font-family:Georgia,"Noto Serif TC","Songti TC",serif!important;letter-spacing:.02em}
+    header p{color:#d7e0ec!important}
+    .bg-white{background:var(--c-card)!important}
+    .bg-slate-50,.bg-slate-100{background:#f1ede3!important}
+    .bg-indigo-900,.bg-indigo-950,.bg-blue-700,.bg-emerald-700{background:var(--c-navy)!important}
+    .hover\:bg-indigo-800:hover,.hover\:bg-indigo-700:hover,.hover\:bg-emerald-600:hover{background:var(--c-navy2)!important}
+    .text-indigo-900,.text-indigo-800,.text-indigo-700,.text-blue-950,.text-emerald-950,.text-emerald-800{color:var(--c-navy)!important}
+    .border-indigo-900,.border-indigo-600,.border-indigo-300,.border-indigo-200,.border-blue-300,.border-emerald-300,.border-slate-200,.border-slate-300{border-color:var(--c-line)!important}
+    .bg-indigo-50,.bg-blue-50,.bg-emerald-50{background:#eef1f5!important}
+    #navPromoBtn{background:var(--c-mustard)!important;color:#1a1d21!important}
+    #mainViewNav button{border:1px solid var(--c-navy)!important;min-height:52px!important}
+    #todayTaskSection{border-top:4px solid var(--c-mustard)!important}
+    #promoView>div:first-child,#promoDecisionBanner{background:#fbf3d9!important;border:1px solid var(--c-mustard)!important}
+    section,main>div>div{border-color:var(--c-line)!important}
+    #calendarGrid>div{border-color:var(--c-line)!important}
+    .cal-weekend{background:#faf6ec!important}.cal-weekend .cal-day{color:#9e2b25!important}
+    .cal-today{background:#f7e7ae!important}.cal-today .cal-day{background:var(--c-navy)!important;color:#fff!important}
+    #detailSection [class*="border"]{border-left:4px solid var(--c-navy)}
+    input,select,textarea{border-radius:2px!important;border-color:#b9b2a2!important;min-height:48px}
+    input:focus,select:focus,textarea:focus{outline:3px solid #e3b505!important;outline-offset:1px}
+    button{min-height:48px;border-radius:2px!important}
+    .act-btn{min-height:48px}
+    p,span,td,div{overflow-wrap:break-word}
+    .c-stat{border-top:4px solid var(--c-navy)!important;background:var(--c-card)!important;text-align:left}
+    .c-stat b{font-family:Georgia,"Noto Serif TC",serif;font-size:26px;line-height:1}
+    .c-picker-btn{min-height:52px;border:1px solid var(--c-line);background:#fff;font-weight:800}
+    .c-picker-btn.sel{background:var(--c-navy);color:#fff;border-color:var(--c-navy)}
+    .c-loc-drop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:80;background:#fff;border:1px solid var(--c-navy);max-height:280px;overflow:auto;box-shadow:0 10px 28px rgba(0,0,0,.18)}
+    .c-loc-opt{display:block;width:100%;text-align:left;padding:10px 12px;min-height:48px;border-bottom:1px solid #eee7d8;background:#fff;font-weight:700}
+    .c-loc-opt:hover,.c-loc-opt:focus{background:#eef1f5}
+    @media (max-width:480px){#mainViewNav button{font-size:12px;padding:4px 2px}}
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-16">
@@ -236,6 +273,7 @@
         <p id="locScanStatus" class="hidden text-sm font-extrabold rounded-lg px-3 py-2 bg-blue-50 text-blue-950"></p>
         <div class="flex flex-wrap gap-2" id="locZoneBtns"></div>
         <input id="locSearch" type="search" placeholder="搜尋編號 例：12、SBUF001、BIS06" oninput="renderLocations()" class="w-full min-h-[52px] px-3 border border-slate-300 rounded-lg text-base" />
+        <button type="button" onclick="openTempLocation(function(l){selectLocation(l.code);})" class="w-full min-h-[52px] rounded-lg border-2 border-dashed border-[#c99700] bg-[#fbf3d9] font-extrabold text-[#6b5200]">＋ 臨時新增位置（待主管確認）</button>
         <div id="locGrid" class="grid grid-cols-4 md:grid-cols-8 gap-2"></div>
       </div>
       <div id="locDetail" class="bg-white rounded-xl shadow-sm border-2 border-blue-300 p-3 md:p-4 space-y-3"></div>
@@ -278,11 +316,12 @@
 
     <!-- 月份切換與操作列 -->
     <div class="bg-white p-3 md:p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-2.5 justify-between items-center">
-      <div class="flex items-center gap-1.5 md:gap-2">
-        <button type="button" onclick="changeMonth(-1)" class="px-3 min-h-[44px] rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-sm">◀ 上月</button>
-        <h2 id="currentMonthTitle" class="text-base md:text-lg font-extrabold text-indigo-950 min-w-[110px] md:min-w-[130px] text-center"></h2>
-        <button type="button" onclick="changeMonth(1)" class="px-3 min-h-[44px] rounded-lg border border-slate-300 hover:bg-slate-100 font-bold text-sm">下月 ▶</button>
-        <button type="button" onclick="jumpToToday()" class="ml-0.5 px-3 min-h-[44px] rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold text-slate-700">本月</button>
+      <div class="flex flex-wrap justify-center items-center gap-1.5 md:gap-2 w-full md:w-auto">
+        <button type="button" onclick="changeMonth(-1)" class="px-3 min-h-[52px] rounded-lg border border-slate-300 hover:bg-slate-100 font-extrabold text-sm">‹ 上個月</button>
+        <button type="button" id="currentMonthTitle" onclick="openYmPicker()" title="點選快速跳年月" class="text-lg md:text-xl font-extrabold text-indigo-950 min-w-[118px] md:min-w-[140px] text-center underline decoration-[#c99700] decoration-2 underline-offset-4"></button>
+        <button type="button" onclick="openYmPicker()" class="px-3 min-h-[52px] rounded-lg border-2 border-[#17365d] text-[#17365d] font-extrabold text-sm">選年月</button>
+        <button type="button" onclick="jumpToToday()" class="px-3 min-h-[52px] rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-extrabold text-slate-700">回到今天</button>
+        <button type="button" onclick="changeMonth(1)" class="px-3 min-h-[52px] rounded-lg border border-slate-300 hover:bg-slate-100 font-extrabold text-sm">下個月 ›</button>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -322,6 +361,14 @@
         </div>
         <span id="statTotal" class="text-xl md:text-2xl font-extrabold text-emerald-700">0</span>
       </button>
+    </div>
+
+    <!-- C版到期快速統計（與上方正式統計並存） -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3" aria-label="到期快速統計">
+      <button type="button" onclick="setStatFilter('C_TODAY')" class="c-stat border border-slate-200 rounded-xl p-3 min-h-[64px]"><span class="block text-xs font-extrabold">今天到期</span><b id="cStatToday" class="text-red-700">0</b> <span class="text-xs font-bold">筆・先處理</span></button>
+      <button type="button" onclick="setStatFilter('C_1_3')" class="c-stat border border-slate-200 rounded-xl p-3 min-h-[64px]"><span class="block text-xs font-extrabold">1–3 天到期</span><b id="cStat13" class="text-[#9a7600]">0</b> <span class="text-xs font-bold">筆・排前賣</span></button>
+      <button type="button" onclick="setStatFilter('C_4_7')" class="c-stat border border-slate-200 rounded-xl p-3 min-h-[64px]"><span class="block text-xs font-extrabold">4–7 天到期</span><b id="cStat47" class="text-[#17365d]">0</b> <span class="text-xs font-bold">筆・本週留意</span></button>
+      <button type="button" onclick="setStatFilter('C_MONTH')" class="c-stat border border-slate-200 rounded-xl p-3 min-h-[64px]"><span class="block text-xs font-extrabold">本月到期</span><b id="cStatMonth" class="text-emerald-800">0</b> <span class="text-xs font-bold">筆・檢視月份</span></button>
     </div>
 
     <!-- 月曆區 -->
@@ -374,6 +421,50 @@
       <div id="mobileItemCards" class="md:hidden divide-y divide-slate-200"></div>
     </div>
   </main>
+
+
+  <!-- C版選年月 -->
+  <div id="ymPickerModal" class="hidden fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="選年月">
+    <div class="bg-[#fffdf8] w-full max-w-md p-4 space-y-3 max-h-[92vh] overflow-y-auto border-t-4 border-[#c99700]">
+      <div class="flex justify-between items-center"><h3 class="text-lg font-extrabold">快速跳年月</h3><button type="button" onclick="closeYmPicker()" class="px-3 font-extrabold" aria-label="關閉">✕</button></div>
+      <div id="ymYears" class="grid grid-cols-5 gap-2"></div>
+      <div id="ymMonths" class="grid grid-cols-3 gap-2"></div>
+      <button type="button" onclick="jumpToToday();closeYmPicker();" class="w-full min-h-[52px] bg-[#17365d] text-white font-extrabold">回到今天</button>
+    </div>
+  </div>
+  <!-- C版日期月曆 -->
+  <div id="datePickerModal" class="hidden fixed inset-0 bg-black/50 z-[65] flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="選日期">
+    <div class="bg-[#fffdf8] w-full max-w-md p-4 space-y-3 max-h-[92vh] overflow-y-auto border-t-4 border-[#c99700]">
+      <div class="flex justify-between items-center"><h3 class="text-lg font-extrabold">選效期日期</h3><button type="button" onclick="closeDatePicker()" class="px-3 font-extrabold" aria-label="關閉">✕</button></div>
+      <label class="block text-sm font-extrabold">年份（可直接選 2028）
+        <select id="dpYear" onchange="dpRender()" class="mt-1 w-full px-3 border bg-white text-base font-extrabold"></select></label>
+      <div id="dpMonths" class="grid grid-cols-4 gap-2"></div>
+      <div class="grid grid-cols-7 text-center text-xs font-extrabold text-slate-600"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+      <div id="dpDays" class="grid grid-cols-7 gap-1"></div>
+      <div class="flex gap-2">
+        <button type="button" onclick="dpClear()" class="flex-1 min-h-[52px] border-2 border-slate-400 font-extrabold">清除日期</button>
+        <button type="button" onclick="dpToday()" class="flex-1 min-h-[52px] bg-[#17365d] text-white font-extrabold">今天</button>
+      </div>
+      <p class="text-xs font-bold text-slate-600">數量填 0 是無庫存，不用選日期，可按清除日期。</p>
+    </div>
+  </div>
+  <!-- C版臨時新增位置 -->
+  <div id="tempLocModal" class="hidden fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="臨時新增位置">
+    <div class="bg-[#fffdf8] w-full max-w-md p-4 space-y-3 max-h-[92vh] overflow-y-auto border-t-4 border-[#c99700]">
+      <div class="flex justify-between items-center"><h3 class="text-lg font-extrabold">＋ 臨時新增位置</h3><button type="button" onclick="closeTempLocation()" class="px-3 font-extrabold" aria-label="關閉">✕</button></div>
+      <p class="text-sm font-bold text-[#6b5200] bg-[#fbf3d9] border border-[#c99700] px-3 py-2">先登記不卡住，標示「臨時・待主管確認」，主管之後在位置登記確認轉正式或停用。</p>
+      <label class="block text-sm font-extrabold">位置編號 *<input id="tmpLocCode" placeholder="例：18-2、SBUF012、BIS014" class="mt-1 w-full px-3 border text-base" /></label>
+      <label class="block text-sm font-extrabold">顯示名稱<input id="tmpLocName" placeholder="留空就用編號" class="mt-1 w-full px-3 border text-base" /></label>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="block text-sm font-extrabold">區域<select id="tmpLocZone" class="mt-1 w-full px-3 border bg-white text-base"><option>超市</option><option>倉庫</option><option>小站</option><option>餐廳</option></select></label>
+        <label class="block text-sm font-extrabold">型態<select id="tmpLocType" class="mt-1 w-full px-3 border bg-white text-base"><option value="shelf">貨架</option><option value="pallet">棧板</option><option value="chest">臥櫃冰箱</option><option value="upright2">立式雙門</option><option value="upright4">立式四門</option><option value="chest_shelf">臥櫃＋層架</option><option value="shelf_counter">層架＋收銀櫃檯</option><option value="counter">收銀櫃檯</option><option value="drink_fridge">飲料冰箱</option></select></label>
+        <label class="block text-sm font-extrabold">層數<input id="tmpLocLevels" type="number" min="1" max="20" value="5" class="mt-1 w-full px-3 border text-base" /></label>
+        <label class="block text-sm font-extrabold">格數<input id="tmpLocGrids" type="number" min="1" max="30" value="5" class="mt-1 w-full px-3 border text-base" /></label>
+      </div>
+      <div class="flex gap-2"><button type="button" onclick="closeTempLocation()" class="flex-1 min-h-[52px] border-2 border-slate-400 font-extrabold">取消</button>
+      <button type="button" onclick="createTempLocation()" class="flex-1 min-h-[52px] bg-[#17365d] text-white font-extrabold">新增並選用</button></div>
+    </div>
+  </div>
 
   <!-- 新增 / 編輯效期品項彈窗 -->
   <div id="itemModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-3 md:p-4">
@@ -925,23 +1016,73 @@
     };
   }
 
+  function cLocLabel(l){ return l.zone+" "+(l.name||l.code)+(l.temp?"（臨時・待主管確認）":""); }
+  function cFindLocByPlace(place){
+    const t=String(place||"").trim(); if(!t)return null;
+    const list=sortedLocations(state.locations||[]);
+    return list.find(l=>t===String(l.code)||t.startsWith(String(l.code)+" ")||t===cLocLabel(l))||null;
+  }
+  function cLocSlotFromPlace(place,l){
+    const t=String(place||"").trim(); if(!l)return "";
+    if(t.startsWith(String(l.code)+" "))return t.slice(String(l.code).length+1).trim();
+    return "";
+  }
+  function cFillLocSlots(row,l,sel){
+    const slot=row.querySelector(".loc-slot"); if(!slot)return;
+    const opts=l?locSlotOptions(l):[];
+    slot.innerHTML='<option value="">不分門格層</option>'+opts.map(x=>`<option value="${escapeAttr(x)}" ${x===sel?"selected":""}>${escapeHtml(x)}</option>`).join("")+(l?`<option value="${escapeAttr(wholeSlotLabel(l))}" ${wholeSlotLabel(l)===sel?"selected":""}>${escapeHtml(wholeSlotLabel(l))}</option>`:"");
+    slot.disabled=!l;
+  }
+  function cSelectLocForRow(row,l){
+    const input=row.querySelector(".loc-place");
+    input.value=cLocLabel(l); input.dataset.code=l.code;
+    cFillLocSlots(row,l,"");
+    const drop=row.querySelector(".c-loc-drop"); if(drop)drop.classList.add("hidden");
+    const slot=row.querySelector(".loc-slot"); if(slot&&!slot.disabled)slot.focus();
+  }
+  function cShowLocDrop(input){
+    const row=input.closest(".loc-row"); if(!row)return;
+    const drop=row.querySelector(".c-loc-drop"); const q=input.value.trim().toLowerCase();
+    const list=sortedLocations((state.locations||[]).filter(l=>l.enabled!==false))
+      .filter(l=>!q||(l.zone+" "+l.code+" "+(l.name||"")).toLowerCase().includes(q)).slice(0,60);
+    drop.innerHTML=(list.length?list.map(l=>`<button type="button" class="c-loc-opt" onmousedown="event.preventDefault();cPickLoc(this,'${escapeAttr(l.code)}')">${escapeHtml(cLocLabel(l))}<span class="block text-xs text-slate-500">${escapeHtml(LOC_TYPES[l.type]||l.type||"")}</span></button>`).join(""):'<p class="px-3 py-3 font-bold text-slate-600">找不到這個位置，可用下方臨時新增。</p>')
+      +'<button type="button" class="c-loc-opt" style="background:#fbf3d9;color:#6b5200" onmousedown="event.preventDefault();cTempLocForRow(this)">＋ 臨時新增位置（待主管確認）</button>';
+    drop.classList.remove("hidden");
+  }
+  function cPickLoc(btn,code){
+    const row=btn.closest(".loc-row"); const l=(state.locations||[]).find(x=>String(x.code)===String(code));
+    if(row&&l)cSelectLocForRow(row,l);
+  }
+  function cTempLocForRow(btn){
+    const row=btn.closest(".loc-row");
+    openTempLocation(function(l){ if(row&&document.contains(row))cSelectLocForRow(row,l); });
+  }
   function addLocationRow(place = "", qty = "") {
     const container = document.getElementById("locationRows");
     const row = document.createElement("div");
-    row.className = "loc-row flex items-center gap-2";
+    row.className = "loc-row flex flex-wrap items-center gap-2";
+    const found=cFindLocByPlace(place);
     row.innerHTML = `
-      <input type="text" value="${escapeAttr(place)}" placeholder="位置（例：主貨架、倉庫）" class="loc-place flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white" />
-      <input type="number" min="0" step="1" value="${qty === "" ? "" : escapeAttr(qty)}" oninput="recalcTotalQty(); updateModalSellPreview();" placeholder="數量" class="loc-qty w-20 md:w-24 px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-bold text-right" />
-      <button type="button" onclick="removeLocationRow(this)" class="text-xs text-red-600 hover:bg-red-50 px-1.5 py-1 rounded font-bold" title="移除此位置">✕</button>
+      <div class="relative flex-1 min-w-[190px]">
+        <input type="text" value="${escapeAttr(found?cLocLabel(found):place)}" data-code="${found?escapeAttr(found.code):""}" placeholder="搜尋位置編號 例：18-1" autocomplete="off"
+          onfocus="cShowLocDrop(this)" oninput="this.dataset.code='';cShowLocDrop(this)" onblur="setTimeout(()=>{const d=this.closest('.loc-row').querySelector('.c-loc-drop');if(d)d.classList.add('hidden');},220)"
+          class="loc-place w-full min-h-[52px] px-3 text-base border border-slate-300 rounded-lg bg-white" />
+        <div class="c-loc-drop hidden"></div>
+      </div>
+      <select class="loc-slot flex-1 min-w-[140px] min-h-[52px] px-2 text-base border border-slate-300 rounded-lg bg-white"></select>
+      <input type="number" min="0" step="1" value="${qty === "" ? "" : escapeAttr(qty)}" oninput="recalcTotalQty(); updateModalSellPreview();" placeholder="數量" class="loc-qty w-24 min-h-[52px] px-2 text-base border border-slate-300 rounded-lg bg-white font-bold text-right" />
+      <button type="button" onclick="removeLocationRow(this)" class="min-w-[48px] text-red-700 hover:bg-red-50 px-2 font-extrabold" title="移除此位置" aria-label="移除此位置">✕</button>
     `;
     container.appendChild(row);
+    cFillLocSlots(row,found,cLocSlotFromPlace(place,found));
     recalcTotalQty();
   }
 
   function removeLocationRow(btn) {
     const rows = document.querySelectorAll("#locationRows .loc-row");
     if (rows.length <= 1) {
-      rows[0].querySelector(".loc-place").value = "";
+      const p0=rows[0].querySelector(".loc-place"); p0.value=""; p0.dataset.code="";
+      cFillLocSlots(rows[0],null,"");
       rows[0].querySelector(".loc-qty").value = "";
       recalcTotalQty();
       updateModalSellPreview();
@@ -1180,7 +1321,7 @@
   function sortedLocations(list){ return [...(list||[])].sort(locNaturalCompare); }
   function locOptionsHtml(sel){
     const list=sortedLocations((state.locations||[]).filter(l=>l.enabled!==false));
-    return `<option value="">選貨架編號</option>`+list.map(l=>`<option value="${escapeAttr(l.code)}" ${String(sel||"")===String(l.code)?"selected":""}>${escapeHtml(l.zone)} ${escapeHtml(l.name||l.code)}</option>`).join("");
+    return `<option value="">選貨架編號</option>`+list.map(l=>`<option value="${escapeAttr(l.code)}" ${String(sel||"")===String(l.code)?"selected":""}>${escapeHtml(l.zone)} ${escapeHtml(l.name||l.code)}${l.temp?"（臨時・待主管確認）":""}</option>`).join("")+`<option value="__TEMP__">＋ 臨時新增位置（待主管確認）</option>`;
   }
   function ttModeChange(sel){
     const row=sel.closest(".tt-batch"); if(!row)return;
@@ -1190,7 +1331,10 @@
     slot.value=whole?wholeSlotLabel(l):(isWholeSlot(slot.value)?"":slot.value);
     qty.placeholder=whole?"總量":"數量";
   }
-  function ttLocChange(sel){ const row=sel.closest(".tt-batch"); if(row) ttModeChange(row.querySelector(".tt-mode")); }
+  function ttLocChange(sel){
+    if(sel.value==="__TEMP__"){ sel.value=""; openTempLocation(function(l){ sel.innerHTML=locOptionsHtml(l.code); sel.value=l.code; ttLocChange(sel); }); return; }
+    const row=sel.closest(".tt-batch"); if(row) ttModeChange(row.querySelector(".tt-mode"));
+  }
   function ttBatchRowHtml(i,r){
     const noStock=r&&Number(r.qty)===0&&!r.expiryDate;
     const whole=r&&isWholeSlot(r.slot);
@@ -1352,6 +1496,8 @@
       }
     }
     if(!entries.length&&!state.ttPendingDeletes.length) return alert("請先填至少一項；沒有庫存填數量 0，不用選日期");
+    const noLocCount=entries.filter(x=>x.mode!=="whole"&&!x.location).length;
+    if(noLocCount&&!confirm("有 "+noLocCount+" 筆逐層沒選編號，不會同步月曆，只會存今日任務紀錄。\n\n按「確定」只存任務；按「取消」回去選編號。")) return;
     setSyncText("背景同步中...");
     try{
       const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"SUBMIT_TODAY_TASK",empId:state.empId,pin:state.pin,entries,deletes:state.ttPendingDeletes})});
@@ -1435,6 +1581,12 @@
     document.getElementById("statUnsellable").textContent = cUnsellable;
     document.getElementById("statNextCycle").textContent = getPromoCycleCandidates().length;
     document.getElementById("statTotal").textContent = cTotal;
+    let cToday=0,c13=0,c47=0,cMonth=0; const ym=`${state.viewYear}-${String(state.viewMonth).padStart(2,"0")}`;
+    state.items.forEach(it=>{ if(it.status==="已出清/下架")return; const d=getDayDiff(it.expiryDate);
+      if(d===0)cToday++; if(d!==null&&d>=1&&d<=3)c13++; if(d!==null&&d>=4&&d<=7)c47++;
+      if(String(it.expiryDate||"").startsWith(ym))cMonth++; });
+    const setT=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+    setT("cStatToday",cToday); setT("cStat13",c13); setT("cStat47",c47); setT("cStatMonth",cMonth);
   }
 
   function renderCalendar(fifoMap) {
@@ -1638,6 +1790,17 @@
       list.sort((a, b) => String(a.expiryDate).localeCompare(String(b.expiryDate)));
       title = `🔍 跨月搜尋「${state.searchQuery}」：共 ${list.length} 筆（全部月份）`;
       sortHint = list.length ? "已登錄效期如下，依到期日排序；狀態為已出清/下架者不發提醒" : "查不到代表這個產品尚未登錄效期，可按下方按鈕直接新增";
+    } else if (["C_TODAY","C_1_3","C_4_7","C_MONTH"].includes(state.filterMode)) {
+      list = state.items.filter(it => {
+        if (it.status === "已出清/下架") return false;
+        const d = getDayDiff(it.expiryDate);
+        if (state.filterMode === "C_TODAY") return d === 0;
+        if (state.filterMode === "C_1_3") return d !== null && d >= 1 && d <= 3;
+        if (state.filterMode === "C_4_7") return d !== null && d >= 4 && d <= 7;
+        return String(it.expiryDate || "").startsWith(ymStr);
+      });
+      list.sort((a,b)=>String(a.expiryDate).localeCompare(String(b.expiryDate)));
+      title = ({C_TODAY:"今天到期",C_1_3:"1–3 天到期",C_4_7:"4–7 天到期",C_MONTH:`${state.viewYear} 年 ${state.viewMonth} 月到期`}[state.filterMode]) + `（共 ${list.length} 筆）`;
     } else if (state.filterMode === "STAT_2W" || state.filterMode === "STAT_RISK" || state.filterMode === "STAT_TOTAL") {
       list = state.items.filter(it => {
         if (it.status === "已出清/下架") return false;
@@ -1871,7 +2034,9 @@
     const locEntries = [];
     let totalQty = 0;
     document.querySelectorAll("#locationRows .loc-row").forEach(row => {
-      const place = row.querySelector(".loc-place").value.trim();
+      const placeInput = row.querySelector(".loc-place");
+      const slotVal = row.querySelector(".loc-slot") ? row.querySelector(".loc-slot").value : "";
+      const place = placeInput.dataset.code ? (placeInput.dataset.code + (slotVal ? " " + slotVal : "")) : placeInput.value.trim();
       const rawQty = row.querySelector(".loc-qty").value;
       if (rawQty !== "" || place !== "") {
         const q = Number(rawQty) || 0;
@@ -2165,7 +2330,7 @@
     zb.innerHTML=["超市","倉庫","小站","餐廳"].map(z=>`<button type="button" onclick="state.locZone='${z}';renderLocations()" class="min-h-[48px] px-5 rounded-xl font-extrabold ${state.locZone===z?"bg-blue-700 text-white":"bg-white border-2 border-blue-300 text-blue-900"}">${z}</button>`).join("");
     const q=(document.getElementById("locSearch").value||"").trim().toLowerCase();
     const list=sortedLocations((state.locations||[]).filter(l=>q?(String(l.code)+" "+l.name).toLowerCase().includes(q):l.zone===state.locZone));
-    grid.innerHTML=list.length?list.map(l=>`<button type="button" onclick="selectLocation('${escapeAttr(l.code)}')" class="min-h-[56px] rounded-xl border-2 px-1 font-extrabold ${state.selectedLoc===l.code?"bg-blue-700 text-white border-blue-700":l.enabled===false?"bg-slate-100 text-slate-400 border-slate-200":"bg-blue-50 text-blue-950 border-blue-200"}"><span class="block text-base">${escapeHtml(l.name||l.code)}</span><span class="block text-[11px] font-bold">${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}</span></button>`).join(""):'<p class="col-span-full text-slate-500 font-bold">尚無位置資料，請先同步；主管後台可調整型態。</p>';
+    grid.innerHTML=list.length?list.map(l=>`<button type="button" onclick="selectLocation('${escapeAttr(l.code)}')" class="min-h-[56px] rounded-xl border-2 px-1 font-extrabold ${state.selectedLoc===l.code?"bg-blue-700 text-white border-blue-700":l.enabled===false?"bg-slate-100 text-slate-400 border-slate-200":"bg-blue-50 text-blue-950 border-blue-200"}"><span class="block text-base">${escapeHtml(l.name||l.code)}</span><span class="block text-[11px] font-bold">${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}${l.temp?"・臨時待確認":""}</span></button>`).join(""):'<p class="col-span-full text-slate-500 font-bold">尚無位置資料，請先同步；主管後台可調整型態。</p>';
     renderLocDetail();
   }
   function selectLocation(code){ state.selectedLoc=code; const l=(state.locations||[]).find(x=>x.code===code); if(l)state.locZone=l.zone; renderLocations(); document.getElementById("locDetail").scrollIntoView({behavior:"smooth",block:"start"}); }
@@ -2337,6 +2502,7 @@
     const here=(state.items||[]).filter(it=>String(it.location||"")===String(l.code));
     box.innerHTML=`
       <h3 class="text-lg font-extrabold text-blue-950">位置 ${escapeHtml(l.name||l.code)}・${escapeHtml(LOC_TYPES[l.type]||l.type)}${l.linked?"・與 "+escapeHtml(l.linked)+" 同台":""}${l.fixedDoor?"・"+escapeHtml(l.fixedDoor):""}</h3>
+      ${l.temp?`<div class="bg-[#fbf3d9] border border-[#c99700] px-3 py-2 font-extrabold text-[#6b5200]">臨時位置・待主管確認${isManager()?` <button type="button" onclick="confirmTempLocation('${escapeAttr(l.code)}')" class="ml-2 px-4 min-h-[48px] bg-[#17365d] text-white font-extrabold">確認轉正式</button> <span class="text-sm">不要保留可在下方主管後台取消啟用。</span>`:""}</div>`:""}
       ${here.length?`<div class="space-y-1">${here.map(it=>`<p class="text-sm bg-blue-50 rounded-lg px-3 py-2"><b>${escapeHtml(it.slot||"")}</b> ${escapeHtml(it.sku)} ${escapeHtml(it.itemName)}｜${escapeHtml(it.expiryDate||"無庫存")}｜${isWholeSlot(it.slot)?"總量":"數量"} ${escapeHtml(it.qty)}${isWholeSlot(it.slot)?` <button type="button" onclick="splitWholeEntry('${escapeAttr(it.sku)}','${escapeAttr(it.itemName)}','${escapeAttr(it.expiryDate||"")}')" class="ml-1 px-3 min-h-[40px] rounded-lg bg-white border-2 border-blue-400 text-blue-900 font-extrabold">拆成逐層</button>`:""}</p>`).join("")}</div>`:'<p class="text-sm text-slate-500">此位置尚無登記批次。</p>'}
       <div class="grid grid-cols-2 gap-2">
         <select id="locMode" onchange="locModeChange()" class="col-span-2 min-h-[52px] px-3 border-2 border-blue-400 rounded-lg text-base font-extrabold bg-blue-50"><option value="per">逐層登記（每層各填）</option><option value="whole">整座同批（全部同效期，只填總量）</option></select>
@@ -2918,6 +3084,88 @@
   }
 
   (function(){ const ident=loadIdentity(); if(ident) document.getElementById("loginUser").value=ident.empId; })();
+
+  // ===== C版：選年月 / 日期月曆 / 臨時位置 =====
+  let ymPickYear=state.viewYear;
+  function openYmPicker(){
+    ymPickYear=state.viewYear;
+    const years=[]; for(let y=2026;y<=2030;y++)years.push(y);
+    if(!years.includes(ymPickYear))years.push(ymPickYear);
+    document.getElementById("ymYears").innerHTML=years.sort().map(y=>`<button type="button" onclick="ymPickYear=${y};openYmPicker()" class="c-picker-btn ${y===ymPickYear?"sel":""}">${y} 年</button>`).join("");
+    document.getElementById("ymMonths").innerHTML=Array.from({length:12},(_,i)=>i+1).map(m=>`<button type="button" onclick="jumpToYearMonth(ymPickYear,${m})" class="c-picker-btn ${ymPickYear===state.viewYear&&m===state.viewMonth?"sel":""}">${m} 月</button>`).join("");
+    document.getElementById("ymPickerModal").classList.remove("hidden");
+  }
+  function closeYmPicker(){document.getElementById("ymPickerModal").classList.add("hidden");}
+  function jumpToYearMonth(y,m){state.viewYear=y;state.viewMonth=m;state.filterMode="MONTH";state.selectedDateFilter="";closeYmPicker();renderAll();}
+  let dpTarget=null,dpMonth=1;
+  function openDatePicker(input){
+    if(!input||input.disabled)return;
+    dpTarget=input;
+    const cur=/^(\d{4})-(\d{2})-(\d{2})$/.test(input.value)?input.value.split("-").map(Number):null;
+    const base=cur?new Date(cur[0],cur[1]-1,cur[2]):new Date();
+    dpMonth=base.getMonth()+1;
+    const sel=document.getElementById("dpYear"); const years=[]; for(let y=2026;y<=2030;y++)years.push(y);
+    if(!years.includes(base.getFullYear()))years.push(base.getFullYear());
+    sel.innerHTML=years.sort().map(y=>`<option value="${y}" ${y===base.getFullYear()?"selected":""}>${y} 年</option>`).join("");
+    dpRender();
+    document.getElementById("datePickerModal").classList.remove("hidden");
+  }
+  function closeDatePicker(){document.getElementById("datePickerModal").classList.add("hidden");dpTarget=null;}
+  function dpRender(){
+    const y=Number(document.getElementById("dpYear").value);
+    document.getElementById("dpMonths").innerHTML=Array.from({length:12},(_,i)=>i+1).map(m=>`<button type="button" onclick="dpMonth=${m};dpRender()" class="c-picker-btn ${m===dpMonth?"sel":""}">${m} 月</button>`).join("");
+    const first=new Date(y,dpMonth-1,1).getDay(), days=new Date(y,dpMonth,0).getDate();
+    const cur=dpTarget?dpTarget.value:""; let html="";
+    for(let i=0;i<first;i++)html+="<span></span>";
+    for(let d=1;d<=days;d++){const v=`${y}-${String(dpMonth).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+      html+=`<button type="button" onclick="dpPick('${v}')" class="c-picker-btn ${v===cur?"sel":""}" style="min-height:48px;padding:2px">${d}</button>`;}
+    document.getElementById("dpDays").innerHTML=html;
+  }
+  function dpPick(v){ if(dpTarget){dpTarget.value=v;dpTarget.dispatchEvent(new Event("input",{bubbles:true}));dpTarget.dispatchEvent(new Event("change",{bubbles:true}));} closeDatePicker(); }
+  function dpClear(){ if(dpTarget){dpTarget.value="";dpTarget.dispatchEvent(new Event("input",{bubbles:true}));dpTarget.dispatchEvent(new Event("change",{bubbles:true}));} closeDatePicker(); }
+  function dpToday(){ const t=new Date(); dpPick(`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(t.getDate()).padStart(2,"0")}`); }
+  document.addEventListener("click",function(e){
+    const t=e.target;
+    if(t&&t.matches&&t.matches('input[type="date"]')&&!t.disabled){ e.preventDefault(); openDatePicker(t); }
+  },true);
+  let tempLocCallback=null;
+  function openTempLocation(cb){
+    tempLocCallback=typeof cb==="function"?cb:null;
+    document.getElementById("tempLocModal").classList.remove("hidden");
+    setTimeout(()=>document.getElementById("tmpLocCode").focus(),50);
+  }
+  function closeTempLocation(){document.getElementById("tempLocModal").classList.add("hidden");tempLocCallback=null;}
+  function createTempLocation(){
+    const code=document.getElementById("tmpLocCode").value.trim();
+    if(!code)return alert("請填位置編號");
+    const existing=(state.locations||[]).find(l=>String(l.code).toLowerCase()===code.toLowerCase());
+    const cb=tempLocCallback;
+    if(existing){ closeTempLocation(); if(cb)cb(existing); return alert("位置 "+existing.code+" 已存在，直接選用。"); }
+    const loc={code,zone:document.getElementById("tmpLocZone").value,
+      name:document.getElementById("tmpLocName").value.trim()||code,
+      type:document.getElementById("tmpLocType").value,
+      levels:Math.max(1,Math.min(20,Number(document.getElementById("tmpLocLevels").value)||5)),
+      grids:Math.max(1,Math.min(30,Number(document.getElementById("tmpLocGrids").value)||5)),
+      doors:"",linked:"",fixedDoor:"",enabled:true,temp:true};
+    state.locations=sortedLocations([...(state.locations||[]),loc]);
+    saveCache();
+    enqueueBackgroundAction({action:"ADD_TEMP_LOCATION",pin:state.pin,code:loc.code,zone:loc.zone,name:loc.name,type:loc.type,levels:loc.levels,grids:loc.grids});
+    document.getElementById("tmpLocCode").value="";document.getElementById("tmpLocName").value="";
+    closeTempLocation();
+    if(typeof renderLocations==="function")renderLocations();
+    if(cb)cb(loc);
+    alert("已臨時新增位置 "+loc.code+"（臨時・待主管確認），可立刻選用登記。");
+  }
+  async function confirmTempLocation(code){
+    if(!isManager())return alert("確認臨時位置僅限主管");
+    if(!confirm("確認位置 "+code+" 轉為正式位置？"))return;
+    try{
+      const res=await fetch(GAS_URL,{method:"POST",body:JSON.stringify({action:"UPDATE_LOCATION",empId:state.empId,pin:state.pin,code,temp:false,enabled:true})});
+      const data=await res.json(); if(data.status!=="ok")throw new Error(data.message||"確認失敗");
+      if(Array.isArray(data.locations))state.locations=data.locations;
+      saveCache(); renderLocations(); alert(data.message||"已轉正式位置");
+    }catch(e){alert(e.message);}
+  }
 </script>
 </body>
 </html>
